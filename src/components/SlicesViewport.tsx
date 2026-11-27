@@ -82,12 +82,14 @@ function buildScene(result: PipelineResult): Built {
       stacked.push({ obj: sleeve, layer: i, kind: 'sleeve', from: i, to: i + 1, base: new THREE.Vector3(rod.x, rod.y, 0) });
     }
   }
+  // Tabs reach behind the flat back edge and into the backer, so the edge is that much nearer than the lowest point.
+  if (result.slots && Number.isFinite(backY)) backY += result.slots.tabDepth;
   const backers = result.layers.flatMap(l => l.parts).filter(p => p.role === 'backer');
   if (mode === 'slabs' && backers.length && Number.isFinite(backY)) {
     for (const part of backers) {
       const geo = new THREE.ExtrudeGeometry(shapeForPart(part), { depth: t, bevelEnabled: false, curveSegments: 8 });
       const m = new THREE.Mesh(geo, BACKER);
-      m.userData.partId = part.id; m.userData.layerIndex = part.layerIndex; m.userData.isBacker = true; m.receiveShadow = true;
+      m.userData.partId = part.id; m.userData.layerIndex = part.layerIndex; m.userData.isBacker = true; m.receiveShadow = true; m.castShadow = true;
       group.add(m); clickable.push(m); byPart.set(part.id, m);
       stacked.push({ obj: m, layer: 0, kind: 'backer' });
     }
@@ -168,14 +170,22 @@ function layout(built: Built, result: PipelineResult, explode: number) {
 export function SlicesViewport() {
   const host = useRef<HTMLDivElement>(null);
   const { result, selectedPartId, dispatch } = useStore();
-  const [explode, setExplode] = useState(.25);
+  // Stacked slabs open pulled apart a little so each one reads; a wave wall opens as it will hang.
+  const [explode, setExplode] = useState(() => result?.slots ? 0 : .25);
   const scene = useRef<{ built: Built; camera: THREE.PerspectiveCamera; orbit: OrbitControls; fit: () => void } | null>(null);
   const explodeRef = useRef(explode);
+  const slottedRef = useRef<boolean | null>(null);
 
   // Scene lifetime: one per result.
   useEffect(() => {
     if (!host.current || !result) return;
     const el = host.current;
+    const slotted = !!result.slots;
+    if (slottedRef.current !== slotted) {
+      // A different kind of build: start from that kind's own view, before the camera is fitted to it.
+      if (slottedRef.current !== null || explodeRef.current !== (slotted ? 0 : .25)) { explodeRef.current = slotted ? 0 : .25; setExplode(explodeRef.current); }
+      slottedRef.current = slotted;
+    }
     const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.shadowMap.enabled = true;
     renderer.domElement.style.touchAction = 'none';
     el.appendChild(renderer.domElement);
@@ -183,7 +193,7 @@ export function SlicesViewport() {
     const camera = new THREE.PerspectiveCamera(35, 1, .01, 10000); camera.up.set(0, 0, 1);
     const orbit = new OrbitControls(camera, renderer.domElement); orbit.enableDamping = true; orbit.screenSpacePanning = true;
     sc.add(new THREE.HemisphereLight(0xf6eadc, 0x22170d, 2.2));
-    const light = new THREE.DirectionalLight(0xffffff, 3); light.castShadow = true; sc.add(light);
+    const light = new THREE.DirectionalLight(0xffffff, 3); light.castShadow = true; light.shadow.mapSize.set(2048, 2048); sc.add(light); sc.add(light.target);
     const built = buildScene(result);
     sc.add(built.group);
     layout(built, result, explodeRef.current);
@@ -201,6 +211,13 @@ export function SlicesViewport() {
       else if (mode === 'terraced') camera.position.set(sphere.center.x + d * .35, sphere.center.y - d, sphere.center.z + d * .25);
       else camera.position.set(sphere.center.x - d * .35, sphere.center.y + d, sphere.center.z + d * .25);
       light.position.copy(camera.position).add(new THREE.Vector3(0, 0, d * .6));
+      // Shadows cover the whole piece, not just the patch around the origin the light looks at by default.
+      light.target.position.copy(sphere.center); light.target.updateMatrixWorld();
+      const reach = sphere.radius * 1.15, shade = light.shadow.camera;
+      shade.left = -reach; shade.right = reach; shade.top = reach; shade.bottom = -reach;
+      shade.near = Math.max(0.1, light.position.distanceTo(sphere.center) - reach * 1.6); shade.far = light.position.distanceTo(sphere.center) + reach * 1.6;
+      shade.updateProjectionMatrix();
+      light.shadow.bias = -0.0006; light.shadow.normalBias = Math.max(0.01, reach / 900);
       camera.near = d / 1000; camera.far = d * 20; camera.updateProjectionMatrix();
       orbit.update();
     };
@@ -262,6 +279,6 @@ export function SlicesViewport() {
       <button type="button" onClick={() => zoom(1.25)} title="Zoom out" aria-label="Zoom out">−</button>
       <button type="button" onClick={() => scene.current?.fit()} title="Fit the whole piece in view">Fit</button>
     </div>
-    <div className="viewport-hint">{result.buildMode === 'slabs' ? (result.slabDirection === 'vertical' ? 'Slabs stack left to right on two hidden rods.' : 'Slabs stack bottom to top on two hidden rods.') : result.buildMode === 'terraced' ? 'Layer 1 sits on the wall and the rest step toward you.' : 'Layers stack bottom to top on the dowels.'} Drag to turn, pinch to zoom, tap a part to select it.</div>
+    <div className="viewport-hint">{result.slots ? (result.slabDirection === 'vertical' ? 'Fins tap into the slotted backer, left to right.' : 'Fins tap into the slotted backer, bottom to top.') : result.buildMode === 'slabs' ? (result.slabDirection === 'vertical' ? 'Slabs stack left to right on two hidden rods.' : 'Slabs stack bottom to top on two hidden rods.') : result.buildMode === 'terraced' ? 'Layer 1 sits on the wall and the rest step toward you.' : 'Layers stack bottom to top on the dowels.'} Drag to turn, pinch to zoom, tap a part to select it.</div>
   </div>;
 }

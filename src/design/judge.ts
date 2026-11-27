@@ -12,10 +12,14 @@ export interface Judgement {
   scores: Scores;
 }
 
+/** The most the waves rise, as a share of the depth, once a subject is on the panel: enough to read, low enough to stand clear of. */
+export const SUBJECT_WAVE_HEIGHT = 0.3;
+
 /** The photo settings a picture is judged with: the project's curve, and a wall plane fitted to this picture. */
 export function reliefFor(picture: Picture, settings: ProjectSettings): ProjectSettings['relief'] {
   // The invert switch belongs to the picture in use; a picture in the tray is judged as its depth stands.
-  const base = { ...settings.relief, source: 'depth' as const, invert: false, depthFloor: 0 };
+  // On a panel, waves at full height would bury the subject; judge it on the low waves it will be given in use.
+  const base = { ...settings.relief, source: 'depth' as const, invert: false, depthFloor: 0, waveHeight: Math.min(settings.relief.waveHeight, SUBJECT_WAVE_HEIGHT) };
   if (!picture.depth) return base;
   return { ...base, depthFloor: suggestFloor(picture.depth, picture.mask, base) };
 }

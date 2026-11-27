@@ -1,5 +1,18 @@
 import type { ProjectSettings } from '../types';
+import { panelBorder, slabFillFor, slabLayout, type SlabLayout } from '../relief/slabs';
 import type { ResolvedField } from './plan';
+
+/**
+ * How many slabs stand across a stretch of grid lines, how far apart and from where, by the
+ * slicer's own rule: a whole panel fits its fins inside the width, a subject takes the count
+ * nearest the asked gap.
+ */
+export function stackLayout(settings: ProjectSettings, r: ResolvedField, lines: number): SlabLayout & { span: number } {
+  // A panel with no picture is stacked across the width or height typed; anything else across its grid.
+  const span = r.blank ? (settings.wallArt.slabDirection === 'vertical' ? settings.relief.finishedWidth : settings.relief.panelHeight) : lines * r.cell;
+  const gap = Math.max(0, settings.wallArt.slabGap);
+  return { ...slabLayout(span, settings.materialThickness, gap, r.photo ? slabFillFor(settings) : 'round', r.photo ? panelBorder(settings) : 0), span };
+}
 
 export interface SlabCut {
   /** Front edge of the slab above the wall plane, in inches, sampled along its length. 0 = no slab there. */
@@ -27,17 +40,15 @@ export interface SlabStack {
  */
 export function slabStack(settings: ProjectSettings, r: ResolvedField): SlabStack {
   const t = settings.materialThickness;
-  const gap = Math.max(0, settings.wallArt.slabGap);
-  const pitch = t + gap;
   const vertical = settings.wallArt.slabDirection === 'vertical';
   const lines = vertical ? r.cols : r.rows, samples = vertical ? r.rows : r.cols;
-  const span = lines * r.cell;
-  const n = Math.max(1, Math.round((span + gap) / pitch));
+  const { count: n, pitch, start, span } = stackLayout(settings, r, lines);
   const slabs: SlabCut[] = [];
   for (let i = 0; i < n; i++) {
-    const a0 = Math.floor((i * pitch) / r.cell);
+    const at = start + i * pitch;
+    const a0 = Math.floor(at / r.cell + 1e-9);
     if (a0 >= lines) break;
-    const a1 = Math.min(lines - 1, Math.max(a0, Math.ceil(Math.min(span, i * pitch + t) / r.cell) - 1));
+    const a1 = Math.min(lines - 1, Math.max(a0, Math.ceil(Math.min(span, at + t) / r.cell - 1e-9) - 1));
     const profile = new Float32Array(samples);
     for (let a = a0; a <= a1; a++) {
       // Vertical slabs count columns from the viewer's left; horizontal slabs count rows from the bottom.
@@ -47,8 +58,9 @@ export function slabStack(settings: ProjectSettings, r: ResolvedField): SlabStac
         if (r.inside[k] && r.front[k] > profile[s]) profile[s] = r.front[k];
       }
     }
-    const hold1 = Math.min(lines - 1, Math.max(a1, Math.floor(((i + 1) * pitch) / r.cell) - 1));
-    slabs.push({ profile, at: i * pitch, hold0: a0, hold1 });
+    // Held up to the line before the next slab's first, worked out the same way so no line falls between two slabs.
+    const hold1 = Math.min(lines - 1, Math.max(a1, Math.floor((start + (i + 1) * pitch) / r.cell + 1e-9) - 1));
+    slabs.push({ profile, at, hold0: a0, hold1 });
   }
   return { slabs, vertical, lines, samples, pitch };
 }

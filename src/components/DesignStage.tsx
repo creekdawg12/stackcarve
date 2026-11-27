@@ -293,6 +293,8 @@ export function DesignStage() {
   const { primary } = useNextAction();
   const narrow = useNarrow();
   const canTune = !!reliefBase;
+  // A whole panel of fins is complete without a picture.
+  const panel = settings.relief.field !== 'none';
   const view = d.view === 'tune' && canTune ? 'tune' : 'pictures';
   const judged = useMemo(() => d.pictures.filter(p => p.depth).length, [d.pictures]);
 
@@ -316,10 +318,12 @@ export function DesignStage() {
       {narrow && <div className="idea-inline"><h2>What should it be?</h2><IdeaBlock/></div>}
       <div className="design-empty">
         <div className="empty-card">
-          <h2>{d.sent ? 'Now paste the picture' : 'Start with an idea or a picture'}</h2>
+          <h2>{d.sent ? 'Now paste the picture' : panel ? 'This panel needs no picture' : 'Start with an idea or a picture'}</h2>
           <p>{d.sent
             ? 'In ChatGPT, copy the picture it made: press and hold it, or right-click, then Copy image. Come back and paste it, or drop the saved file here.'
-            : 'Describe what to make and StackCarve writes the prompt for ChatGPT. Or bring your own picture: paste it, drop it here, or choose photos.'}</p>
+            : panel
+              ? 'As it stands it is all fins and waves: shape them on the Plan step, then generate. To have a face or a figure rise out of the waves, describe it for ChatGPT or bring a picture.'
+              : 'Describe what to make and StackCarve writes the prompt for ChatGPT. Or bring your own picture: paste it, drop it here, or choose photos.'}</p>
           {/* The idea box carries the ChatGPT button; here are the two ways to bring a picture, the next one marked. */}
           <div className="empty-actions">
             <button type="button" className={/^Paste/.test(primary.label) ? 'btn primary' : 'btn'} onClick={() => { void d.paste(); }}>Paste a picture</button>

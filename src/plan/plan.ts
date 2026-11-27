@@ -2,6 +2,9 @@ import type { BuildMode, PipelineResult, ProjectSettings } from '../types';
 import { LAYER_HARD_LIMIT, LAYER_SOFT_LIMIT, MATERIALS, STOCK_SHEET_AREA, THICKNESS_PRESETS } from '../defaults';
 import { area, bounds } from '../geometry/polygon';
 import { STYLES, styleOf } from '../presets';
+import { stackLayout } from './cut';
+import { backerBoards, slotGeometry, slotRows } from '../engine/slots';
+import { slotBorder } from '../relief/slabs';
 import type { FrontField } from './field';
 
 /**
@@ -12,6 +15,8 @@ export type PlanBasis = 'typical' | 'source' | 'actual';
 
 export type Hardware =
   | { kind: 'rods'; count: number; length: number; hole: number; spacers: number; spacerLength: number }
+  /** Slabs plugged into a slotted backer board: no hardware to buy, but boards and rows of slots to cut. */
+  | { kind: 'slots'; boards: number; rows: number; tabs: number }
   /** Short dowel pins between neighbouring layers; `longest` exceeds `length` where one pin runs through several. */
   | { kind: 'pins'; count: number; length: number; longest: number; diameter: number };
 
@@ -21,7 +26,9 @@ export interface Plan {
   basis: PlanBasis;
   mode: BuildMode;
   photo: boolean;
-  pieceWord: 'slab' | 'layer';
+  pieceWord: 'slab' | 'layer' | 'fin';
+  /** Estimated from an empty panel: fins and waves, no picture. */
+  blank: boolean;
   /** Slices that will actually be cut (empty ends dropped, backer plate not counted). */
   pieces: number;
   /** Backer plates and other parts that are not slices. */
@@ -74,6 +81,8 @@ export interface ResolvedField {
   rows: number;
   /** Extent, in cells, of what is left of the subject in front of the wall plane. */
   span: { width: number; height: number };
+  /** A panel with no picture: its size is the width and height typed, not read off the grid. */
+  blank: boolean;
 }
 
 export function effectiveMode(settings: ProjectSettings): BuildMode {
@@ -128,7 +137,7 @@ export function resolveField(settings: ProjectSettings, field: FrontField): Reso
     // A shallow relief keeps only the front of the model, so the piece is smaller than the model's outline.
     if (wallArt && x1 >= x0) span = { width: Math.min(field.span.width, x1 - x0 + 1), height: Math.min(field.span.height, y1 - y0 + 1) };
   }
-  return { mode, photo, cell, keep, front, back, inside, cols, rows, span };
+  return { mode, photo, cell, keep, front, back, inside, cols, rows, span, blank: photo && field.blank === true };
 }
 
 /** First-fit shelf packing of bounding boxes: a floor on sheets when parts are too big to share one. */
@@ -153,6 +162,8 @@ interface Cut {
   extra: Piece[];
   nominal: number;
   size: { width: number; height: number; depth: number };
+  /** Slabs only: centre to centre of neighbouring slabs. */
+  pitch?: number;
   /** Statues only: areas come from the model's volume, not from a list of pieces. */
   totalArea?: number;
   netArea?: number;
@@ -238,24 +249,25 @@ function cutTerraced(settings: ProjectSettings, r: ResolvedField): Cut {
 
 function cutSlabs(settings: ProjectSettings, r: ResolvedField, field: FrontField): Cut {
   const t = settings.materialThickness;
-  const gap = Math.max(0, settings.wallArt.slabGap);
-  const pitch = t + gap;
   const vertical = settings.wallArt.slabDirection === 'vertical';
   // Photo slabs are laid out across the whole frame and the empty ends dropped; mesh slabs across the model.
   const lines = r.photo ? (vertical ? r.cols : r.rows) : (vertical ? field.span.width : field.span.height);
   const samples = vertical ? r.rows : r.cols;
-  const span = lines * r.cell;
-  const n = Math.max(1, Math.round((span + gap) / pitch));
+  const { count: n, pitch, start, span } = stackLayout(settings, r, lines);
+  // A panel with no picture is as long as typed; the grid only says how its surface runs.
+  const typedLength = r.blank ? (vertical ? settings.relief.panelHeight : settings.relief.finishedWidth) : 0;
   const minArea = Math.max(settings.minFeature * settings.minFeature, r.photo ? settings.relief.minIslandArea : 0);
   const pieces: Piece[] = [];
   const profile = new Float32Array(samples);
-  let longest = 0, silhouette = 0;
+  let longest = 0, silhouette = 0, deep = 0;
   for (let i = 0; i < n; i++) {
     let a0: number, a1: number;
     if (r.photo) {
       // The slab shows the closest point anywhere in its band.
-      a0 = Math.floor((i * pitch) / r.cell);
-      a1 = Math.max(a0, Math.ceil(Math.min(span, i * pitch + t) / r.cell) - 1);
+      const at = start + i * pitch;
+      a0 = Math.floor(at / r.cell + 1e-9);
+      if (r.blank) a0 = Math.min(a0, lines - 1);
+      a1 = Math.max(a0, Math.ceil(Math.min(span, at + t) / r.cell - 1e-9) - 1);
     } else {
       // A mesh slab is the plane section through the middle of its thickness.
       a0 = a1 = Math.floor((i * pitch + t / 2) / r.cell);
@@ -282,7 +294,9 @@ function cutSlabs(settings: ProjectSettings, r: ResolvedField, field: FrontField
       if (profile[s] > deepest) deepest = profile[s];
     }
     if (first < 0) continue;
-    const length = (last - first + 1) * r.cell;
+    const gridLength = (last - first + 1) * r.cell;
+    const length = typedLength || gridLength;
+    areaSum *= length / gridLength;
     if (areaSum < minArea || length < settings.minFeature) continue;
     const piece: Piece = { area: areaSum, long: Math.max(length, deepest), short: Math.min(length, deepest) };
     if (settings.hollowEnabled && i >= settings.bottomSolidCaps) {
@@ -292,16 +306,28 @@ function cutSlabs(settings: ProjectSettings, r: ResolvedField, field: FrontField
     }
     pieces.push(piece);
     longest = Math.max(longest, length);
+    deep = Math.max(deep, deepest);
     silhouette += length * pitch;
   }
-  const extent = pieces.length ? pieces.length * pitch - gap : 0;
+  const extent = pieces.length ? (pieces.length - 1) * pitch + t : 0;
   const extra: Piece[] = [];
-  if (settings.wallArt.backerPlate && pieces.length) {
+  const slotted = settings.wallArt.mount === 'slots' && pieces.length > 0;
+  // A slotted backer reaches a border past the outer fins, so it is the board that sets the finished size.
+  const overall = extent + (slotted ? 2 * slotBorder(settings) : 0);
+  if (slotted) {
+    // One board behind the whole stack, however the slabs are shaped, tucked just inside the fins' ends.
+    const along = Math.max(0, longest - 0.25);
+    const { boards } = backerBoards(overall, along, settings.sheetWidth - 2 * settings.sheetEdgeMargin, settings.sheetHeight - 2 * settings.sheetEdgeMargin);
+    for (let k = 0; k < boards; k++) extra.push({ area: overall / boards * along, long: Math.max(overall / boards, along), short: Math.min(overall / boards, along) });
+  } else if (settings.wallArt.backerPlate && pieces.length) {
     extra.push({ area: silhouette * 0.92, long: Math.max(extent, longest), short: Math.min(extent, longest) });
   }
-  const across = (vertical ? r.span.height : r.span.width) * r.cell;
-  const size = vertical ? { width: extent, height: across, depth: r.keep } : { width: across, height: extent, depth: r.keep };
-  return { pieces, extra, nominal: n, size };
+  const across = typedLength || (vertical ? r.span.height : r.span.width) * r.cell;
+  // A panel stands as far off its back edge as its deepest fin really does, plus the backer board the fins sit on.
+  const panel = r.photo && settings.relief.field !== 'none';
+  const depth = (panel && deep > 0 ? Math.min(r.keep, Math.round(deep * 16) / 16) : r.keep) + (slotted ? t : 0);
+  const size = vertical ? { width: overall, height: across, depth } : { width: across, height: overall, depth };
+  return { pieces, extra, nominal: n, size, pitch };
 }
 
 function cutStatue(settings: ProjectSettings, r: ResolvedField, field: FrontField): Cut {
@@ -323,8 +349,22 @@ function cutStatue(settings: ProjectSettings, r: ResolvedField, field: FrontFiel
   return { pieces: [], extra: [], nominal: n, size: { width, height: n * t, depth }, totalArea, netArea };
 }
 
-function hardwareFor(settings: ProjectSettings, mode: BuildMode, pieces: number, pitch: number, gap: number): Hardware {
+/** What one piece is called at the bench: slabs plugged into a slotted backer are fins. */
+export function pieceWordFor(settings: ProjectSettings, mode: BuildMode): 'slab' | 'layer' | 'fin' {
+  return mode !== 'slabs' ? 'layer' : settings.wallArt.mount === 'slots' ? 'fin' : 'slab';
+}
+
+function hardwareFor(settings: ProjectSettings, mode: BuildMode, pieces: number, pitch: number, gap: number, longest = 0): Hardware {
   const t = settings.materialThickness;
+  if (mode === 'slabs' && settings.wallArt.mount === 'slots') {
+    // The slicer's own sums: rows no further apart than asked, boards no wider than the sheet.
+    const w = settings.wallArt;
+    const g = slotGeometry({ thickness: t, gap: Math.max(0, w.slabGap), tabLength: w.tabLength, bitDiameter: w.bitDiameter, clearance: w.slotClearance });
+    const rows = pieces ? slotRows(0, longest, g, w.tabRowSpacing).length : 0;
+    const across = (pieces - 1) * pitch + t + 2 * slotBorder(settings);
+    const boards = pieces ? backerBoards(across, Math.max(0, longest - 0.25), settings.sheetWidth - 2 * settings.sheetEdgeMargin, settings.sheetHeight - 2 * settings.sheetEdgeMargin).boards : 0;
+    return { kind: 'slots', boards, rows, tabs: rows * pieces };
+  }
   if (mode === 'slabs') {
     return { kind: 'rods', count: pieces >= 2 ? 2 : 0, length: Math.max(0, pieces * pitch - gap), hole: settings.wallArt.rodHoleDiameter, spacers: gap > 0 ? 2 * Math.max(0, pieces - 1) : 0, spacerLength: gap };
   }
@@ -361,9 +401,10 @@ export function estimatePlan(settings: ProjectSettings, field: FrontField): Plan
   const r = resolveField(settings, field);
   const { mode, photo } = r;
   const t = settings.materialThickness;
-  const gap = mode === 'slabs' ? Math.max(0, settings.wallArt.slabGap) : 0;
-  const pitch = t + gap;
   const cut = mode === 'terraced' ? cutTerraced(settings, r) : mode === 'slabs' ? cutSlabs(settings, r, field) : cutStatue(settings, r, field);
+  // Slabs say their own pitch: a whole panel opens the gaps a hair to fill its width.
+  const pitch = cut.pitch ?? t;
+  const gap = Math.max(0, pitch - t);
   const all = [...cut.pieces, ...cut.extra];
   const partArea = cut.totalArea ?? all.reduce((s, p) => s + p.area, 0);
   const netArea = cut.netArea ?? all.reduce((s, p) => s + (p.net ?? p.area), 0);
@@ -377,13 +418,13 @@ export function estimatePlan(settings: ProjectSettings, field: FrontField): Plan
   const stock = { low: stockOf(sr.sheets.low, settings), likely: stockOf(sr.sheets.likely, settings), high: stockOf(sr.sheets.high, settings) };
   return {
     basis: field.kind === 'sample' ? 'typical' : 'source',
-    mode, photo, pieceWord: mode === 'slabs' ? 'slab' : 'layer',
+    mode, photo, pieceWord: pieceWordFor(settings, mode), blank: field.blank === true,
     pieces, extraParts: cut.extra.length, thickness: t, gap, pitch,
     size: cut.size, partArea,
     largest: mode === 'statue' ? fitCheck.largest : sr.largest,
     fitsSheet: fitCheck.fits,
     sheets: sr.sheets, sheetLoad: sr.load, stock,
-    hardware: hardwareFor(settings, mode, pieces, pitch, gap),
+    hardware: hardwareFor(settings, mode, pieces, pitch, gap, mode === 'slabs' ? (settings.wallArt.slabDirection === 'vertical' ? cut.size.height : cut.size.width) : 0),
     weightLb: netArea * t * density / 1728,
     cost: settings.plan.sheetPrice != null ? stock.likely * settings.plan.sheetPrice : null,
     cutLength: null
@@ -422,7 +463,9 @@ export function actualPlan(result: PipelineResult, settings: ProjectSettings): P
     : mode === 'slabs' ? (result.slabDirection === 'vertical' ? { width: result.stackExtent, height: spanX, depth: result.achievedDepth } : { width: spanX, height: result.stackExtent, depth: result.achievedDepth })
     : { width: spanX, height: result.achievedHeight, depth: spanY };
   let hardware: Hardware;
-  if (mode === 'slabs') {
+  if (mode === 'slabs' && result.slots) {
+    hardware = { kind: 'slots', boards: result.slots.boards, rows: result.slots.rows, tabs: result.slots.tabs };
+  } else if (mode === 'slabs') {
     hardware = { kind: 'rods', count: result.rods.length, length: result.rods.reduce((m, r) => Math.max(m, r.length), 0), hole: settings.wallArt.rodHoleDiameter, spacers: result.rods.reduce((n, r) => n + r.spacerCount, 0), spacerLength: gap };
   } else {
     // Each column of matching holes takes one pin as long as the layers it passes through.
@@ -438,7 +481,7 @@ export function actualPlan(result: PipelineResult, settings: ProjectSettings): P
   const stock = { low: result.stockSheets, likely: result.stockSheets, high: result.stockSheets };
   const innerW = settings.sheetWidth - 2 * settings.sheetEdgeMargin, innerH = settings.sheetHeight - 2 * settings.sheetEdgeMargin;
   return {
-    basis: 'actual', mode, photo: settings.inputMode === 'relief', pieceWord: mode === 'slabs' ? 'slab' : 'layer',
+    basis: 'actual', mode, photo: settings.inputMode === 'relief', pieceWord: pieceWordFor(settings, mode), blank: false,
     pieces: slices.length, extraParts: parts.filter(p => p.role === 'backer').length, thickness: t, gap, pitch: result.pitch,
     size, partArea, largest,
     fitsSheet: true,
@@ -553,8 +596,8 @@ export function planNotes(plan: Plan, settings: ProjectSettings, field: FrontFie
     notes.push({ level: 'warn', text: `Only ${plan.pieces} slabs across, so the shape will be coarse. Thinner stock or a narrower gap adds detail.` });
   }
 
-  // 4. Slabs need room behind the visible profile for the rods.
-  if (plan.mode === 'slabs') {
+  // 4. Slabs need room behind the visible profile for the rods. Slabs in a slotted backer have no rods.
+  if (plan.mode === 'slabs' && settings.wallArt.mount !== 'slots') {
     const hidden = plan.photo ? Math.min(settings.relief.baseDepth, settings.relief.depth) : settings.wallArt.backZoneDepth;
     const need = settings.wallArt.rodHoleDiameter + 2 * settings.dowelEdgeClearance;
     if (hidden < need - 1e-6) {
@@ -566,13 +609,17 @@ export function planNotes(plan: Plan, settings: ProjectSettings, field: FrontFie
 
   // 5. Weight decides how it hangs.
   if (plan.mode !== 'statue' && plan.weightLb > 30) {
-    notes.push({ level: 'warn', text: `About ${Math.round(plan.weightLb)} lb on the wall. Plan on a French cleat screwed into studs.` });
+    notes.push({ level: 'warn', text: settings.wallArt.mount === 'slots' && plan.mode === 'slabs'
+      ? `About ${Math.round(plan.weightLb)} lb on the wall. Screw the backer into studs, not just drywall.`
+      : `About ${Math.round(plan.weightLb)} lb on the wall. Plan on a French cleat screwed into studs.` });
   }
 
   if (plan.basis === 'typical') {
     notes.push({ level: 'info', text: `Figured for a typical ${plan.photo ? 'portrait' : 'model'}. Add your ${plan.photo ? 'photo' : 'model'} and the numbers tighten up.` });
   } else if (plan.basis === 'source') {
-    notes.push({ level: 'info', text: `Measured off your ${plan.photo ? 'photo' : 'model'}. Generating gives the exact count, sheets and cut length.` });
+    notes.push({ level: 'info', text: plan.blank
+      ? 'Worked out from the panel and its waves. Generating gives the exact count, sheets and cut length.'
+      : `Measured off your ${plan.photo ? 'photo' : 'model'}. Generating gives the exact count, sheets and cut length.` });
   }
   return notes;
 }
@@ -584,7 +631,7 @@ export interface CompareRow {
   key: string;
   label: string;
   pieces: number;
-  pieceWord: 'slab' | 'layer';
+  pieceWord: 'slab' | 'layer' | 'fin';
   sheets: SheetRange;
   stock: SheetRange;
   weightLb: number;
@@ -614,5 +661,6 @@ export function compareRows(kind: CompareKind, settings: ProjectSettings, field:
     return rows;
   }
   const current = styleOf(settings);
-  return STYLES.filter(s => !(s.needsModel && settings.inputMode === 'relief')).map(s => row(s.id, s.label, s.apply(settings), s.id === current));
+  // A wave wall is a different kind of piece with its own size, so it is not lined up against the others.
+  return STYLES.filter(s => !s.apart && !(s.needsModel && settings.inputMode === 'relief')).map(s => row(s.id, s.label, s.apply(settings), s.id === current));
 }

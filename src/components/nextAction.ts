@@ -38,6 +38,12 @@ export function useNextAction(): { primary: NextAction; secondary: NextAction | 
     }
     return { primary: { label: 'Choose a photo', run: actions.pickPhoto }, secondary: pasteIt('Paste a picture instead') };
   }
+  // A whole panel is ready with no picture, but pictures in the tray mean a subject is on the way: lead to it.
+  if (step === 'source' && photo && !reliefBase && design.pictures.length && aiSupported()) {
+    const without: NextAction = { label: 'Generate with no picture', run: generate.run };
+    if (waiting) return { primary: judge, secondary: without };
+    return { primary: { label: 'Use the top pick', run: () => { void design.useTopPick(); } }, secondary: without };
+  }
   if (fresh) {
     if (step === 'sheets') return { primary: { label: 'Download cut files', run: actions.exportZip }, secondary: null };
     if (step === 'slices') return { primary: { label: 'Next: cut sheets', run: go('sheets') }, secondary: null };

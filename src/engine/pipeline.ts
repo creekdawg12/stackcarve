@@ -2,13 +2,14 @@ import type { BuildMode, MeshModel, Part2D, PipelineResult, Polyline, ProjectSet
 import { area, bounds } from '../geometry/polygon';
 import { prepareGeometry, regionsFromLoops, sectionGeometry, type SectionRegion } from '../mesh/slice';
 import { marchingSquares, type HeightmapData } from '../relief/heightmap';
-import { slabsFromHeightmap } from '../relief/slabs';
+import { panelBorder, slabFillFor, slabsFromHeightmap, slotBorder } from '../relief/slabs';
 import { applyHollowing } from './hollow';
 import { intersectPolygons, offsetPolygons } from '../geometry/clipper';
 import { placeDowels } from './dowels';
 import { buildEtch } from './hershey';
 import { nestParts } from './nest';
 import { backStrip, clipRegionsToBack, coveredZone, placeRods, silhouetteOfLayers, slabSilhouette } from './wallart';
+import { mountOnSlots, type SlotMount } from './slots';
 import { LAYER_HARD_LIMIT, STOCK_SHEET_AREA } from '../defaults';
 
 function makeLayers(sections: SectionRegion[][], thickness: number): SliceLayer[] {
@@ -75,8 +76,9 @@ export async function runPipeline(input: {
   const relief = settings.inputMode === 'relief';
   const mode: BuildMode = relief ? (settings.buildMode === 'slabs' ? 'slabs' : 'terraced') : settings.buildMode;
   const wallArt = mode !== 'statue';
-  const gap = mode === 'slabs' ? Math.max(0, settings.wallArt.slabGap) : 0;
-  const pitch = t + gap;
+  // A whole panel of fins opens its gaps a hair to fill the width exactly, so these two can change below.
+  let gap = mode === 'slabs' ? Math.max(0, settings.wallArt.slabGap) : 0;
+  let pitch = t + gap;
   const slabDirection = settings.wallArt.slabDirection;
   const sections: SectionRegion[][] = [];
   const warnings: WarningItem[] = [];
@@ -99,11 +101,17 @@ export async function runPipeline(input: {
         backgroundThreshold: settings.relief.backgroundThreshold,
         simplifyTolerance: Math.max(0.005, settings.minFeature * 0.2),
         minFeature: settings.minFeature,
-        minIslandArea: settings.relief.minIslandArea
+        minIslandArea: settings.relief.minIslandArea,
+        fill: slabFillFor(settings),
+        border: panelBorder(settings)
       });
       sections.push(...r.sections);
       backY = 0;
-      achievedDepth = reliefDepth;
+      pitch = r.pitch;
+      gap = Math.max(0, pitch - t);
+      // A panel says what its deepest fin really stands off the back edge, to the sixteenth: flat, or in
+      // low waves, that is less than asked. (A crest that peaks in a gap leaves the fins a hair short of it.)
+      achievedDepth = settings.relief.field !== 'none' && r.deepest > 0 ? Math.min(reliefDepth, Math.round(r.deepest * 16) / 16) : reliefDepth;
       stackExtent = r.stackExtent;
       achievedHeight = slabDirection === 'horizontal' ? r.stackExtent : r.finishedHeight;
     } else {
@@ -251,7 +259,30 @@ export async function runPipeline(input: {
   });
 
   let rods: RodInfo[] = [];
-  if (mode === 'slabs') {
+  // Slabs are held one of two ways: tabs in a slotted backer board, or two rods through a back strip.
+  const slotted = mode === 'slabs' && settings.wallArt.mount === 'slots';
+  let slotMount: SlotMount | null = null;
+  if (slotted) {
+    // A fin longer than the sheet cannot be cut at all; say so in plain terms before the nester trips over it.
+    const fits = Math.max(settings.sheetWidth, settings.sheetHeight) - 2 * settings.sheetEdgeMargin;
+    const longest = layers.flatMap(l => l.parts).reduce((m, p) => Math.max(m, bounds(p.outer).width), 0);
+    if (longest > fits + 1e-6) throw new Error(`The fins come out ${longest.toFixed(1)} in long, but the sheet only fits ${fits.toFixed(1)} in. Make the panel shorter, or pick a bigger sheet on the Plan step.`);
+    slotMount = mountOnSlots(layers, {
+      backY, thickness: t, pitch, gap: Math.max(0, settings.wallArt.slabGap), direction: slabDirection,
+      tabLength: settings.wallArt.tabLength, rowSpacing: settings.wallArt.tabRowSpacing,
+      bitDiameter: settings.wallArt.bitDiameter, clearance: settings.wallArt.slotClearance, border: slotBorder(settings),
+      sheetWidth: settings.sheetWidth - 2 * settings.sheetEdgeMargin, sheetHeight: settings.sheetHeight - 2 * settings.sheetEdgeMargin
+    });
+    warnings.push(...slotMount.warnings);
+    if (slotMount.backers.length) {
+      layers.push({ index: layers.length, z: 0, thickness: t, parts: slotMount.backers });
+      // The fins sit on the face of the backer, so the piece stands one board further off the wall,
+      // and the board reaches a border past the outer fins: it is the backer that sets the finished size.
+      achievedDepth += t;
+      stackExtent = Math.max(stackExtent, slotMount.across);
+      if (slabDirection === 'horizontal') achievedHeight = stackExtent;
+    }
+  } else if (mode === 'slabs') {
     const placed = placeRods(layers, { backY, zoneDepth: settings.wallArt.backZoneDepth, holeDiameter: settings.wallArt.rodHoleDiameter, edgeClearance: settings.dowelEdgeClearance, thickness: t, pitch, gap });
     rods = placed.rods;
     warnings.push(...placed.warnings);
@@ -260,7 +291,7 @@ export async function runPipeline(input: {
   }
 
   // Slabs: optional silhouette backer plate for hanging hardware, cut from the same stock.
-  if (mode === 'slabs' && settings.wallArt.backerPlate && layers.length) {
+  if (mode === 'slabs' && !slotted && settings.wallArt.backerPlate && layers.length) {
     const outline = slabSilhouette(layers, t, pitch, slabDirection).flatMap(p => offsetPolygons([p], -0.25));
     if (outline.length) {
       const regions = regionsFromLoops(outline);
@@ -277,7 +308,7 @@ export async function runPipeline(input: {
   const sliceCount = layers.filter(l => l.parts.some(p => p.role !== 'backer')).length;
   for (let i = 0; i < layers.length; i++) {
     for (const part of layers[i].parts) {
-      if (part.role === 'backer') { part.etch = buildEtch(part, part.label, settings.textHeight, settings.minTextHeight); continue; }
+      if (part.role === 'backer') { part.etch = buildEtch(part, part.label, settings.textHeight, settings.minTextHeight, part.keepSolid ? { zones: part.keepSolid } : {}); continue; }
       const totalText = `${part.label}/${sliceCount}`;
       let zones: Polyline[] = coveredZone(part, layers[i + 1], 0.1);
       if (mode === 'slabs' && part.keepSolid) {
@@ -290,14 +321,20 @@ export async function runPipeline(input: {
   }
 
   const parts = layers.flatMap(l => l.parts);
-  const sheets = nestParts(parts, {
+  const nest = (rotate90: boolean) => nestParts(parts, {
     width: settings.sheetWidth,
     height: settings.sheetHeight,
     margin: settings.sheetEdgeMargin,
     gap: settings.partGap,
-    rotate90: settings.allowRotate90,
+    rotate90,
     nestInCutouts: settings.nestInCutouts
   });
+  let sheets = nest(settings.allowRotate90);
+  if (settings.allowRotate90 && sheets.length > 1) {
+    // Long wavy parts sometimes pack tighter all lying the same way, flipped to face each other.
+    // It is quick to try, so try it and keep whichever layout uses fewer sheets.
+    try { const oneWay = nest(false); if (oneWay.length < sheets.length) sheets = oneWay; } catch { /* a part only fits turned; keep the first layout */ }
+  }
   const utilization = sheets.length ? sheets.reduce((s, sh) => s + sh.utilization, 0) / sheets.length : 0;
   const stockSheets = Math.ceil((sheets.length * settings.sheetWidth * settings.sheetHeight) / STOCK_SHEET_AREA - 1e-9);
 
@@ -311,6 +348,7 @@ export async function runPipeline(input: {
     generatedAt: new Date().toISOString(),
     buildMode: mode,
     rods,
+    slots: slotMount && slotMount.backers.length ? { boards: slotMount.backers.length, rows: slotMount.rows.length, tabs: slotMount.tabs, slotLength: slotMount.slotLength, slotWidth: slotMount.slotWidth, tabDepth: slotMount.tabDepth, border: slotBorder(settings), staggered: slotMount.staggered } : undefined,
     stockSheets,
     pitch,
     slabDirection,

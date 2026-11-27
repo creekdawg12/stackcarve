@@ -23,6 +23,10 @@ export interface SourceAsset {
 
 /** Where the photo's depth comes from: pixel brightness, or the in-browser depth model. */
 export type ReliefSource = 'luminance' | 'depth';
+/** The pattern of a wave field. */
+export type WavePattern = 'swell' | 'ripple' | 'dunes';
+/** What surrounds the subject: nothing (the subject is cut out), or a whole panel of fins, flat or in waves. */
+export type ReliefField = 'none' | 'flat' | 'waves';
 export type SlabDirection = 'horizontal' | 'vertical';
 
 export interface ReliefSettings {
@@ -47,6 +51,23 @@ export interface ReliefSettings {
    * photo frame (how projects were sized before the planner existed).
    */
   sizeTo: 'subject' | 'frame';
+  /** 'none' cuts the subject out. 'flat' and 'waves' keep a whole panel of fins that the subject rises out of. */
+  field: ReliefField;
+  /** Field added on every side of a picture, as a share of the picture's width. */
+  fieldMargin: number;
+  /** Height in inches of a panel that has no picture. With a picture, the picture sets the shape. */
+  panelHeight: number;
+  wavePattern: WavePattern;
+  /** How high the waves rise, as a share of the relief depth: 0 to 1. */
+  waveHeight: number;
+  /** Roughly how many crests cross the panel's width. */
+  waveCount: number;
+  /** Direction the waves travel, in degrees: 0 across the panel, 90 up it. */
+  waveAngle: number;
+  /** Which of the endless variations of the pattern this is. */
+  waveSeed: number;
+  /** How far the back of a subject stands off the field, as a share of the relief depth. */
+  subjectStep: number;
 }
 
 /** Raw normalised photo depth before the curve, 1 = closest to the viewer. */
@@ -55,6 +76,8 @@ export interface ReliefBase {
   width: number;
   height: number;
   values: Float32Array;
+  /** An empty panel made for a wave field with no picture: nothing in it is a subject. */
+  blank?: boolean;
 }
 
 export interface AiSettings {
@@ -93,6 +116,16 @@ export interface WallArtSettings {
   slabDirection: SlabDirection;
   /** Slabs: open gap between neighbouring slabs, in inches. 0 = touching. */
   slabGap: number;
+  /** Slabs: held on two rods through a back strip, or by tabs plugged into a slotted backer board. */
+  mount: 'rods' | 'slots';
+  /** Slots: length of each tab along the slab, in inches. */
+  tabLength: number;
+  /** Slots: the most distance between rows of tabs, in inches. */
+  tabRowSpacing: number;
+  /** Slots: the router bit that cuts them, in inches. Slots are lengthened so its rounded corners clear the tabs. */
+  bitDiameter: number;
+  /** Slots: extra width so a tab goes in by hand or with a tap, in inches. */
+  slotClearance: number;
 }
 
 export interface ProjectSettings {
@@ -240,6 +273,12 @@ export interface PipelineResult {
   buildMode: BuildMode;
   /** Slabs mode only: shared alignment rods. */
   rods: RodInfo[];
+  /**
+   * Slabs held in a slotted backer: how many boards, rows of slots and tabs, the slot size in inches,
+   * how far a tab reaches behind its slab, how far the board reaches past the outer slabs, and
+   * whether the slots fall in two stepped lines.
+   */
+  slots?: { boards: number; rows: number; tabs: number; slotLength: number; slotWidth: number; tabDepth: number; border: number; staggered: boolean };
   /** Number of 4 × 8 ft stock sheets the nested sheets add up to. */
   stockSheets: number;
   /** Depth of the finished piece off the wall (wall art) or footprint depth (statue). */

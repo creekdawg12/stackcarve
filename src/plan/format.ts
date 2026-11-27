@@ -38,13 +38,17 @@ export function stockLabel(settings: ProjectSettings): string {
 
 export function basisLabel(plan: Plan): string {
   if (plan.basis === 'actual') return 'As generated';
-  if (plan.basis === 'source') return plan.photo ? 'Estimated from your photo' : 'Estimated from your model';
+  if (plan.basis === 'source') return plan.blank ? 'Worked out from the panel' : plan.photo ? 'Estimated from your photo' : 'Estimated from your model';
   return plan.photo ? 'Rough, for a typical portrait' : 'Rough, for a typical model';
 }
 
 /** The hardware line of the quantities table. */
 export function hardwareText(plan: Plan): { label: string; value: string; detail?: string } {
   const h = plan.hardware;
+  if (h.kind === 'slots') {
+    if (!h.boards) return { label: 'Backer', value: 'none' };
+    return { label: 'Backer', value: h.boards === 1 ? '1 slotted board' : `${h.boards} slotted boards`, detail: `${h.rows} rows of slots, ${h.tabs} tabs, no rods` };
+  }
   if (h.kind === 'rods') {
     if (!h.count) return { label: 'Rods', value: 'none', detail: 'Glue against a straight board' };
     return {

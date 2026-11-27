@@ -12,24 +12,39 @@ export function buildChecklist(result: PipelineResult, settings: ProjectSettings
   const items: ChecklistItem[] = [];
   const slices = result.layers.filter(l => l.parts.some(p => p.role !== 'backer'));
   const parts = result.layers.flatMap(l => l.parts);
-  const pieceWord = result.buildMode === 'slabs' ? 'slabs' : 'layers';
+  const one = result.slots ? 'fin' : result.buildMode === 'slabs' ? 'slab' : 'layer';
+  const pieceWord = one + 's';
   const backers = parts.filter(p => p.role === 'backer').length;
   const gap = result.pitch - settings.materialThickness;
   const t = settings.materialThickness;
+  const backerText = !backers ? '' : result.slots
+    ? (backers === 1 ? ' plus the slotted backer board' : ` plus ${backers} slotted backer boards`)
+    : ` plus ${backers} backer plate${backers === 1 ? '' : 's'}`;
 
-  items.push({ group: 'Stock', text: `${slices.length} ${pieceWord}${backers ? ` plus ${backers} backer plate${backers === 1 ? '' : 's'}` : ''} from ${t} in stock. Measure the sheet with calipers and make sure ${t} in matches, then recut if not.` });
+  items.push({ group: 'Stock', text: `${slices.length} ${slices.length === 1 ? one : pieceWord}${backerText} from ${t} in stock. Measure the sheet with calipers and make sure ${t} in matches, then recut if not.` });
   items.push({ group: 'Stock', text: `${result.sheets.length} sheet${result.sheets.length === 1 ? '' : 's'} of ${settings.sheetWidth} × ${settings.sheetHeight} in, which is ${result.stockSheets} four-by-eight sheet${result.stockSheets === 1 ? '' : 's'}.` });
   const size = actualPlan(result, settings).size;
-  const one = (n: number) => String(Number(n.toFixed(1)));
-  items.push({ group: 'Stock', text: `Finished size: ${one(size.width)} in wide, ${one(size.height)} in tall, ${result.buildMode === 'statue' ? `${one(size.depth)} in deep` : `${Number(size.depth.toFixed(2))} in off the wall`}.` });
+  const tenth = (n: number) => String(Number(n.toFixed(1)));
+  items.push({ group: 'Stock', text: `Finished size: ${tenth(size.width)} in wide, ${tenth(size.height)} in tall, ${result.buildMode === 'statue' ? `${tenth(size.depth)} in deep` : `${Number(size.depth.toFixed(2))} in off the wall`}${result.slots ? ', backer included' : ''}.` });
 
   items.push({ group: 'CAM', text: 'DXF layers: OUTER_CUT (red) outside profile; INNER_CUT (blue) voids, cut these before the outer profile; DOWEL (green) holes, drill or bore to the drawn diameter; ETCH (purple) single-line engraving, V-bit or small end mill, shallow.' });
   items.push({ group: 'CAM', text: 'Geometry is nominal. Apply cutter compensation in CAM; nothing is pre-offset.' });
   if (t <= 0.3) items.push({ group: 'CAM', text: 'Thin stock: hold it down with tape and CA or tabs, and cut parts nested inside voids first.' });
 
-  if (result.buildMode === 'slabs') {
+  if (result.buildMode === 'slabs' && result.slots) {
+    const k = result.slots;
+    const bit = settings.wallArt.bitDiameter;
+    items.push({ group: 'Backer', text: `${k.boards === 1 ? 'One slotted backer board' : `${k.boards} slotted backer boards`} (BK) from the same ${t} in stock, ${k.rows} rows of slots, ${k.tabs} slots in all. Each slot is ${k.slotLength.toFixed(2)} × ${k.slotWidth.toFixed(3)} in. Cut them with a ${bit} in bit or smaller: they are drawn longer than the tabs so the bit's round corners clear. The tabs stop 1/32 in short of the back of the board, so a fin always seats on its face.` });
+    items.push({ group: 'Backer', text: `Test the fit first: cut one slot and one tab from scrap of this sheet. A tab should go in with a firm push or a light tap. If it is tight or loose, change the slot clearance and regenerate.` });
+    items.push({ group: 'Backer', text: `The backer sets the finished ${result.slabDirection === 'vertical' ? 'width' : 'height'}: the outer fins sit ${Number(k.border.toFixed(3))} in inside its edges, and the fins are ${Number(gap.toFixed(3))} in apart${k.staggered ? ', with every other fin\'s slots stepped along the board' : ''}.` });
+    if (k.boards > 1) items.push({ group: 'Backer', text: `The boards meet behind a fin: its tabs sit half in each board and pull the seam together. Each board's label says which fins it holds.` });
+    items.push({ group: 'Assembly', text: `Screw the backer to the wall first: etched face to the wall, arrow up. Put the screws where a gap will be, or countersink them flush. Check it is level.` });
+    items.push({ group: 'Assembly', text: result.slabDirection === 'vertical'
+      ? `Tap in fin 1 at the viewer's left and work across to fin ${slices.length}, tabs into slots. Use a mallet and a scrap block, and glue the tabs if the fit is not tight.`
+      : `Tap in fin 1 at the bottom and work up to fin ${slices.length}, tabs into slots. Use a mallet and a scrap block, and glue the tabs if the fit is not tight.` });
+  } else if (result.buildMode === 'slabs') {
     for (const r of result.rods) {
-      items.push({ group: 'Rods', text: `Rod ${r.columnId}: cut ${r.length.toFixed(2)} in long, hole Ø${r.holeDiameter.toFixed(3)} in, runs through ${pieceWord} ${r.fromLayer + 1} to ${r.toLayer + 1}${r.spacerCount ? `, ${r.spacerCount} spacers × ${r.spacerLength.toFixed(3)} in` : ''}.` });
+      items.push({ group: 'Rods', text: `Rod ${r.columnId}: cut ${r.length.toFixed(2)} in long, hole Ø${r.holeDiameter.toFixed(3)} in, runs through slabs ${r.fromLayer + 1} to ${r.toLayer + 1}${r.spacerCount ? `, ${r.spacerCount} spacers × ${r.spacerLength.toFixed(3)} in` : ''}.` });
     }
     if (!result.rods.length) items.push({ group: 'Rods', text: 'No rod fits. Glue the slabs against a straight board instead.' });
     const glueOnly = result.warnings.find(w => w.id === 'rod-glue-only');

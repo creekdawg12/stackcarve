@@ -1,4 +1,5 @@
 import type { Point2, Polyline, ReliefBase, ReliefSettings } from '../types';
+import { waveAt, type WaveOptions } from './waves';
 import { area, simplifyRdp } from '../geometry/polygon';
 
 export interface HeightmapData {
@@ -147,11 +148,93 @@ export function composeHeightmap(base: ReliefBase, options: ComposeOptions): Hei
     values = blur(values, width, height, settings.blurPx);
   }
   const insideMin = Math.min(0.999, settings.backgroundThreshold + 0.002);
+  if (settings.field !== 'none') {
+    // A panel's floor sits a rounding error above the threshold, so the shallowest fin is the depth typed.
+    const panel = fieldPanel({ width, height, values, mask: mask ?? null, blank: !!base.blank }, settings, Math.min(0.999, settings.backgroundThreshold + 1e-5));
+    const url = options.preview !== false ? renderHeightmapPreview(panel, settings.backgroundThreshold) : '';
+    return { ...panel, previewUrl: url };
+  }
   if (mask) {
     for (let i = 0; i < values.length; i++) values[i] = mask[i] ? Math.max(insideMin, values[i]) : 0;
   }
   const previewUrl = options.preview !== false ? renderHeightmapPreview({ width, height, values, mask: mask ?? undefined }, settings.backgroundThreshold) : '';
   return { width, height, values, previewUrl, mask: mask ?? undefined };
+}
+
+/**
+ * A whole panel of fins: the field (flat, or in waves) everywhere, with the subject rising out of
+ * it. The picture's frame grows by the margin on every side; an empty panel keeps its own shape.
+ * Every cell is part of the piece, so there is no cutout in the result.
+ */
+function fieldPanel(
+  map: { width: number; height: number; values: ArrayLike<number>; mask: Uint8Array | null; blank: boolean },
+  settings: ReliefSettings, insideMin: number
+): { width: number; height: number; values: Float32Array } {
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
+  const pad = map.blank ? 0 : Math.round(map.width * clamp(settings.fieldMargin, 0, 2));
+  const width = map.width + 2 * pad, height = map.height + 2 * pad;
+  const out = new Float32Array(width * height);
+  const threshold = settings.backgroundThreshold;
+  const step = clamp(settings.subjectStep, 0, 0.6);
+  const share = settings.field === 'waves' ? clamp(settings.waveHeight, 0, 1) : 0;
+  const wave: WaveOptions = { pattern: settings.wavePattern, count: clamp(settings.waveCount, 0.25, 12), angle: settings.waveAngle, seed: settings.waveSeed };
+  const aspect = width / height;
+  // Stretch the waves to run the full range on this panel, so the deepest and the shallowest fin
+  // come out at the depths asked for and not a little short of them.
+  let swell: Float32Array | null = null;
+  if (share > 0) {
+    swell = new Float32Array(width * height);
+    let lo = Infinity, hi = -Infinity;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const w = waveAt(wave, (x + 0.5) / width, (y + 0.5) / height, aspect);
+      swell[y * width + x] = w;
+      if (w < lo) lo = w;
+      if (w > hi) hi = w;
+    }
+    if (hi - lo > 1e-6) for (let i = 0; i < swell.length; i++) swell[i] = (swell[i] - lo) / (hi - lo);
+  }
+  for (let y = 0; y < height; y++) {
+    const sy = y - pad;
+    for (let x = 0; x < width; x++) {
+      let n = swell ? share * swell[y * width + x] : 0;
+      const sx = x - pad;
+      if (!map.blank && sx >= 0 && sx < map.width && sy >= 0 && sy < map.height) {
+        const i = sy * map.width + sx, v = map.values[i];
+        // The subject is what the cutout kept, or with no cutout, whatever stands clear of the background.
+        if (map.mask ? map.mask[i] !== 0 : v >= threshold) {
+          const rise = clamp((v - threshold) / Math.max(1e-6, 1 - threshold), 0, 1);
+          n = Math.max(n, step + (1 - step) * rise);
+        }
+      }
+      out[y * width + x] = insideMin + n * (1 - insideMin);
+    }
+  }
+  return { width, height, values: out };
+}
+
+const blankPanels = new Map<string, ReliefBase>();
+/**
+ * The empty base for a panel with no picture: nothing but the field. Its shape follows the
+ * panel's width and height. The same object comes back for the same shape, so views that depend
+ * on it do not rebuild on every render.
+ */
+export function panelBase(relief: ReliefSettings): ReliefBase {
+  const aspect = Math.max(0.1, Math.min(10, relief.finishedWidth / Math.max(1, relief.panelHeight)));
+  // The grid is measured between its first and last points, so pick the one near 360 on the long side
+  // whose shape comes closest to the panel's: the fins then come out the height typed, not a cell short.
+  const ratio = aspect >= 1 ? 1 / aspect : aspect; // short side over long side
+  let long = 360, short = Math.max(16, Math.round(359 * ratio) + 1), best = Infinity;
+  for (let n = 320; n <= 400; n++) {
+    const m = Math.max(15, Math.round(n * ratio));
+    const miss = Math.abs(m / n - ratio) + Math.abs(n - 359) * 1e-9;
+    if (miss < best) { best = miss; long = n + 1; short = m + 1; }
+  }
+  const width = aspect >= 1 ? long : short;
+  const height = aspect >= 1 ? short : long;
+  const key = `${width}x${height}`;
+  let base = blankPanels.get(key);
+  if (!base) { base = { source: 'depth', width, height, values: new Float32Array(width * height), blank: true }; blankPanels.set(key, base); }
+  return base;
 }
 
 /** Greyscale picture of a composed heightmap: white is closest, the background is slate blue. */

@@ -31,15 +31,19 @@ function profile(part: Part2D, rotation: Rotation, gap: number): Profile {
   const n = pts.length;
   for (let c = 0; c < cols; c++) {
     const x = b.minX - half + (c + 0.5) * RES;
+    // The stretch of outline this column has to clear: its own width, plus half the gap either side.
+    const xa = x - half - RES / 2, xb = x + half + RES / 2;
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < n; i++) {
       const p = pts[i], q = pts[(i + 1) % n];
-      const x0 = Math.min(p.x, q.x) - half, x1 = Math.max(p.x, q.x) + half;
-      if (x < x0 || x > x1) continue;
-      if (Math.abs(q.x - p.x) < 1e-9) { lo = Math.min(lo, p.y, q.y); hi = Math.max(hi, p.y, q.y); continue; }
-      const tx = Math.max(0, Math.min(1, (Math.max(p.x, Math.min(q.x, x)) - p.x) / (q.x - p.x)));
-      const y = p.y + tx * (q.y - p.y);
-      lo = Math.min(lo, y); hi = Math.max(hi, y);
+      const e0 = Math.min(p.x, q.x), e1 = Math.max(p.x, q.x);
+      if (e1 < xa || e0 > xb) continue;
+      if (e1 - e0 < 1e-9) { lo = Math.min(lo, p.y, q.y); hi = Math.max(hi, p.y, q.y); continue; }
+      // An edge is straight, so over the stretch its lowest and highest points are at the two ends.
+      // (Edges run right to left as often as left to right; the stretch is clamped to the edge either way.)
+      const slope = (q.y - p.y) / (q.x - p.x);
+      const ya = p.y + (Math.max(e0, Math.min(e1, xa)) - p.x) * slope, yb = p.y + (Math.max(e0, Math.min(e1, xb)) - p.x) * slope;
+      lo = Math.min(lo, ya, yb); hi = Math.max(hi, ya, yb);
     }
     if (!Number.isFinite(lo)) { lo = b.minY; hi = b.maxY; }
     bottom[c] = lo - b.minY;

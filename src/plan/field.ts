@@ -12,6 +12,8 @@ import type { Axis } from '../types';
  */
 export interface FrontField {
   kind: 'photo' | 'mesh' | 'sample';
+  /** A panel with no picture in it: nothing but the field of fins. */
+  blank?: boolean;
   cols: number;
   rows: number;
   /** Front surface, row 0 at the top. Meaningful only where inside is set. */

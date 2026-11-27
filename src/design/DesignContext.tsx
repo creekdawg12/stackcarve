@@ -7,7 +7,7 @@ import { copyText, imagesFrom, readClipboardImages } from '../utils/clipboard';
 import type { ReliefBase } from '../types';
 import { buildPrompt, chatGptLink, cleanIdea, DEFAULT_TEMPLATES, type Takes } from './prompt';
 import { intake, newId, quarter as cutQuarters } from './intake';
-import { topPick } from './judge';
+import { SUBJECT_WAVE_HEIGHT, topPick } from './judge';
 import { clearTray, readPrefs, readTray, rememberOnDesign, wasOnDesign, writePrefs, writeTray, type DesignPrefs } from './storage';
 import { TRAY_LIMIT, type Picture } from './types';
 
@@ -141,7 +141,11 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'reliefBase', base, mask: cutout });
     const relief = { ...settingsRef.current.relief, source: p.depth ? 'depth' as const : 'luminance' as const, invert: false, depthFloor: 0 };
     // The wall plane and the invert switch set for the last picture would be wrong for this one; start it fresh.
-    dispatch({ type: 'relief', value: { source: relief.source, invert: false, depthFloor: p.depth && cutout ? suggestFloor(base, cutout, relief) : 0 } });
+    dispatch({ type: 'relief', value: {
+      source: relief.source, invert: false, depthFloor: p.depth && cutout ? suggestFloor(base, cutout, relief) : 0,
+      // On a wave panel, full-height waves would bury the subject: lower them so it stands clear.
+      waveHeight: Math.min(relief.waveHeight, SUBJECT_WAVE_HEIGHT)
+    } });
     if (nextView) setView(nextView);
   }, [dispatch, say]);
 

@@ -1,6 +1,6 @@
 # StackCarve
 
-StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a layered sheet sculpture. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
+StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a layered sheet sculpture, or for a wall panel of wave-cut fins. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
 
 Live app: https://creekdawg12.github.io/stackcarve/
 
@@ -42,10 +42,11 @@ Wall art only needs a picture, because StackCarve works the depth out on the dev
 
 Pictures wait in a tray of up to 12. The tray, the idea and any prompt edits are kept in this browser only, so leaving for ChatGPT and coming back loses nothing, even if a tablet drops the tab in the meantime. A project file saves the picture in use, with its depth and cutout, and not the rest of the tray.
 
-## Three ways to build
+## Four ways to build
 
 | Style | What it makes | Alignment | Where the numbers go |
 |---|---|---|---|
+| **Wave wall** | A whole panel of fins on edge: waves on their own, or a subject rising out of them. Needs no picture | Tabs on each fin tapped into a slotted backer board | In the hidden strip along the back edge |
 | **Statue** | Free-standing stack, slices across the axis you pick | Two pins at every layer joint | Anywhere the next layer covers |
 | **Face plaque** (terraced) | Layers parallel to the wall, contour-map look. Layer 1 sits on the wall | Short pins between neighbours, only where the layer two steps up hides the hole | Under the next layer toward the viewer |
 | **Line-art slabs** and **Solid slabs** | Slabs on edge with a flat back against the wall, spaced apart or touching, running up and down or side to side | Two rods through a hidden strip along the back edge, shared by every slab | In the back strip, under the next slab |
@@ -53,6 +54,18 @@ Pictures wait in a tray of up to 12. The tray, the idea and any prompt edits are
 A photo builds a plaque or slabs from a depth map (see below). A statue needs a 3D model.
 
 Wall art from a model needs it oriented face toward you with the top up. The Model step shows that view, with the grid as the wall and an orange arrow for up. The rotation rings, the quick buttons (Stand it up, Turn it around) and the exact angles all work.
+
+### Wave wall: fins in a slotted backer
+
+This is how wave wall cladding is built: every fin has a straight back edge with tabs and a sculpted front edge, and a backer board has one slot for each tab. Screw the backer to the wall, tap the fins in, and the fronts add up to one flowing surface. There are no rods and no spacers. The 3D view on the Slices step opens with the panel as it will hang; **Pull apart** spreads the fins.
+
+- **The panel.** Set its width and height on the Plan step, and that is the size it comes out: the backer is that wide and the fins are that long. The fins are spread evenly across it, so the gap you ask for opens by a hair (under 1/16 in) to fill the width; the plan and the checklist give the real figure. A gap about as wide as the fin looks right. **Deepest fin** and **Shallowest fin** are measured off the backer, and the waves are stretched to reach both. The depth off the wall in the plan adds the backer's thickness.
+- **The waves.** Three patterns (Swell, Ripple, Dunes), with the wave height as a share of the depth, the number of crests across the panel and the direction. **Shuffle the waves** gives another surface of the same kind. **Flat** makes an even field of fins.
+- **A subject.** Put a picture into use on the Design step and its subject rises out of the field, with a margin of field around it. The waves drop to 30 percent of the depth so the subject stands clear; raise them again if you like.
+- **Tabs and slots.** Tabs sit in rows shared by every fin, no further apart than you set. A router leaves round inside corners, both in a slot and where a tab meets its fin, so each slot is drawn longer than its tab by two bit diameters: the tab and the small fillets at its root then land in the part of the slot that is cut to full width. Set the bit you will use. Cut one slot and one tab from scrap first and adjust the slot clearance until a tab goes in with a light tap.
+- **The backer.** Cut from the same stock. A tab stops 1/32 in short of the board's back, so a fin always seats on its face whatever the wall is like. Its label and up arrow are etched on the face that goes against the wall. It stops just inside the fins' ends and reaches one gap (never less than 3/8 in) past the outer fins, so their slots stay closed and the board shows at the ends as it does between fins. A backer wider than the sheet is split into boards that meet behind a fin, whose tabs sit half in each board and hold the seam together.
+- **Close-set fins.** With a gap under 1/4 in there is too little board left between neighbouring slots, so every other fin's tabs are stepped along the fin and the slots fall in two lines. The board keeps its strength, and fins can even touch.
+- **Limits.** A fin cannot be longer than the sheet, so the panel height is limited by your bed (about 46 in on a 48 in bed). The width is not limited.
 
 ### Size
 
@@ -108,6 +121,7 @@ Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an
 
 - **Mesh input:** STL, OBJ, and GLB through Three.js loaders, with welding, winding fix, and manifold diagnostics.
 - **Photo input:** AI depth (Depth Anything V2 Small) or brightness heightmap, AI cutout (RMBG-1.4) or threshold mask with a brush editor, depth curve (floor, levels, gamma, blur), terrace quantization with marching-squares contours, or slab profiles per band.
+- **Wave wall:** a panel of fins from a wave pattern alone or with a subject rising out of it, tabs on the fins and a slotted backer sized for the router bit, boards split to fit the sheet.
 - **Design:** a prompt handed to ChatGPT by link and clipboard, sheets taken apart by background and connected subjects with a quarter-cut fallback, each picture judged on the device as it would be cut (detail kept, sturdiness), follow-up prompts, and a contact sheet for a second opinion.
 - **Planning:** estimates from a front view of the subject (photo depth, a rasterised model, or a built-in sample), checked against the real slicer and nester in the tests; sheet counts are given as a range when the estimate straddles a sheet.
 - **Model from a photo:** pluggable `ImageTo3DProvider` interface with a Meshy implementation, under the Model step. The API key stays in browser `localStorage`.
@@ -115,7 +129,7 @@ Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an
 - **Hollowing:** wall inset, solid caps, neighbour overlap clamping, back-zone protection, minimum-feature filter.
 - **Registration:** dowels with bosses (statue), hidden pins (terraced), shared rods with spacer counts (slabs).
 - **Etching:** single-stroke labels and arrows placed in hidden zones.
-- **Nesting:** skyline packer on real part outlines (0/90/180/270°) so triangular slabs interlock, first-fit across open sheets, small parts packed inside the voids of larger parts. Sheet presets for the 48 × 48 AltMill bed, a full 48 × 96 sheet, and a 24 × 48 half sheet, with the number of 4 × 8 stock sheets reported.
+- **Nesting:** skyline packer on real part outlines (0/90/180/270°) so triangular slabs interlock, first-fit across open sheets, small parts packed inside the voids of larger parts. Long parts are also tried all lying one way, and the layout on fewer sheets is kept. Sheet presets for the 48 × 48 AltMill bed, a full 48 × 96 sheet, and a 24 × 48 half sheet, with the number of 4 × 8 stock sheets reported.
 - **Export:** one AC1015 DXF and one inch-scaled SVG per sheet, ZIP bundle with sheet map CSV, assembly notes, and a `.stackcarve.json` project file.
 - **DXF layers:** `OUTER_CUT`, `INNER_CUT`, `DOWEL`, `ETCH`, `SHEET`.
 

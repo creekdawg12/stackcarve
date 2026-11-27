@@ -69,7 +69,15 @@ export function SlicesPanel() {
       <NumberField label={mode === 'terraced' ? 'Solid layers at the front' : 'Solid layers at the top'} value={settings.topSolidCaps} min={0} step={1} suffix="" onChange={n => patchSettings({ topSolidCaps: Math.round(n) })}/>
     </Disclosure>
 
-    {mode === 'slabs'
+    {mode === 'slabs' && settings.wallArt.mount === 'slots'
+      ? <Disclosure title="Backer and tabs" summary={`${fraction(settings.wallArt.tabLength)} in tabs, ${fraction(settings.wallArt.bitDiameter)} in bit`}>
+        <NumberField label="Tab length" hint="along the fin" value={settings.wallArt.tabLength} min={0.5} step={0.25} onChange={n => setWall({ tabLength: Math.max(0.5, n) })}/>
+        <NumberField label="Rows no further apart than" hint="more rows hold a fin straighter" value={settings.wallArt.tabRowSpacing} min={2} step={1} onChange={n => setWall({ tabRowSpacing: Math.max(2, n) })}/>
+        <NumberField label="Router bit" hint="the one cutting the slots" value={settings.wallArt.bitDiameter} min={0.03} step={0.0625} onChange={n => setWall({ bitDiameter: Math.max(0.03, n) })}/>
+        <NumberField label="Slot clearance" hint="added to the slot's width" value={settings.wallArt.slotClearance} min={0} step={0.005} onChange={n => setWall({ slotClearance: Math.max(0, n) })}/>
+        <p className="hint">Slots are drawn longer than the tabs by two bit widths, so the bit's round corners clear. Cut one slot and one tab from scrap first and adjust the clearance until a tab goes in with a light tap.</p>
+      </Disclosure>
+      : mode === 'slabs'
       ? <Disclosure title="Rods and back strip" summary={`${fraction(settings.wallArt.rodHoleDiameter)} in holes${settings.wallArt.backerPlate ? ', backer plate' : ''}`}>
         <NumberField label="Rod hole" hint="drill size for your rod" value={settings.wallArt.rodHoleDiameter} min={0.05} step={0.001} onChange={n => setWall({ rodHoleDiameter: n })}/>
         <NumberField label="Hidden strip at the back" hint="holds the rods and numbers" value={settings.wallArt.backZoneDepth} min={0.2} onChange={n => setWall({ backZoneDepth: n })}/>

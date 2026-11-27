@@ -1,5 +1,5 @@
 import type { MeshModel, PipelineResult, ProjectSettings, ReliefBase } from '../types';
-import { composeHeightmap } from '../relief/heightmap';
+import { composeHeightmap, panelBase } from '../relief/heightmap';
 import { reliefWarnings } from '../relief/checks';
 import { resolveReliefSizing } from '../relief/sizing';
 import { runPipeline } from './pipeline';
@@ -13,7 +13,16 @@ export interface BuildSource {
 
 /** True when the chosen source (photo or 3D model) is loaded and ready to slice. */
 export function sourceReady(s: Pick<BuildSource, 'settings' | 'mesh' | 'reliefBase'>) {
-  return s.settings.inputMode === 'relief' ? !!s.reliefBase : !!s.mesh;
+  return s.settings.inputMode === 'relief' ? !!reliefBaseFor(s) : !!s.mesh;
+}
+
+/**
+ * The depth a photo build is cut from. A whole panel of fins needs no picture: with none loaded,
+ * the panel is all field and its base is an empty one of the panel's shape.
+ */
+export function reliefBaseFor(s: Pick<BuildSource, 'settings' | 'reliefBase'>): ReliefBase | null {
+  if (s.reliefBase) return s.reliefBase;
+  return s.settings.inputMode === 'relief' && s.settings.relief.field !== 'none' ? panelBase(s.settings.relief) : null;
 }
 
 /**
@@ -23,11 +32,12 @@ export function sourceReady(s: Pick<BuildSource, 'settings' | 'mesh' | 'reliefBa
 export async function buildResult(source: BuildSource): Promise<PipelineResult> {
   const { settings, mesh, reliefBase, mask } = source;
   if (settings.inputMode === 'relief') {
-    if (!reliefBase) throw new Error('Load a photo before generating slices.');
-    const heightmap = composeHeightmap(reliefBase, { settings: settings.relief, mask, preview: false });
+    const base = reliefBaseFor({ settings, reliefBase });
+    if (!base) throw new Error('Load a photo before generating slices.');
+    const heightmap = composeHeightmap(base, { settings: settings.relief, mask: base.blank ? null : mask, preview: false });
     const result = await runPipeline({ settings: resolveReliefSizing(settings, heightmap), heightmap });
-    // A relief cut from the wrong depth wastes the sheet: say so at the top of the checks.
-    return { ...result, warnings: [...reliefWarnings(reliefBase, settings.relief, heightmap), ...result.warnings] };
+    // A relief cut from the wrong depth wastes the sheet: say so at the top of the checks. An empty panel has no depth to get wrong.
+    return { ...result, warnings: [...(base.blank ? [] : reliefWarnings(base, settings.relief, heightmap)), ...result.warnings] };
   }
   return runPipeline({ settings, mesh });
 }

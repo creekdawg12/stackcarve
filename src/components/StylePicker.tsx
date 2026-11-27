@@ -4,6 +4,14 @@ import { STYLES, type StyleId } from '../presets';
 function Pictogram({ id }: { id: StyleId }) {
   const a = 26, b = 19, cx = 32, cy = 24;
   const half = (x: number) => b * Math.sqrt(Math.max(0, 1 - ((x - cx) / a) ** 2));
+  if (id === 'wavewall') {
+    // Fins of rolling height standing on a backer board.
+    const xs = Array.from({ length: 11 }, (_, i) => 7 + i * 5);
+    return <svg viewBox="0 0 64 48" aria-hidden="true">
+      <rect x="3" y="40" width="58" height="3.2" rx="0.8" opacity=".5"/>
+      {xs.map((x, i) => { const h = 19 + 11 * Math.sin(i * 0.95 + 0.4); return <rect key={x} x={x - 1.5} y={40 - h} width="3" height={h} rx="0.6"/>; })}
+    </svg>;
+  }
   if (id === 'lineart') {
     const xs = [8, 14, 20, 26, 32, 38, 44, 50, 56];
     return <svg viewBox="0 0 64 48" aria-hidden="true">{xs.map(x => { const h = half(x); return h > 1 ? <rect key={x} x={x - 1.6} y={cy - h} width="3.2" height={2 * h} rx="0.6"/> : null; })}</svg>;

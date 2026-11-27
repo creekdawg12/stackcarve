@@ -512,6 +512,7 @@ a.btn { text-decoration: none; }
 .wall-face { stroke: var(--ink); stroke-width: 1.8; }
 .profile { fill: #c9a576; }
 .profile.slab { stroke: var(--ply-edge); stroke-width: .5; }
+.profile.backer { fill: #a98859; }
 
 .on-wall { display: grid; gap: 4px; justify-items: start; }
 .on-wall svg { width: 132px; height: auto; overflow: visible; }

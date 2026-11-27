@@ -144,7 +144,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
     }
     const count = nominalCount(settings);
     if (count > LAYER_SOFT_LIMIT && !window.confirm(`This will cut up to ${count} pieces. Continue?`)) return 'cancelled';
-    dispatch({ type: 'busy', label: 'Generating slices', progress: 10, status: 'Slicing, placing rods and nesting the sheets…' });
+    dispatch({ type: 'busy', label: 'Generating slices', progress: 10, status: settings.wallArt.mount === 'slots' && settings.buildMode === 'slabs' ? 'Cutting the fins, slotting the backer and nesting the sheets…' : 'Slicing, placing rods and nesting the sheets…' });
     try {
       // Let the overlay paint before the heavy synchronous geometry pass.
       await new Promise(r => setTimeout(r, 30));
@@ -152,7 +152,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'result', result: output });
       dispatch({ type: 'step', value: 'slices' });
       const pieces = pieceCount(output);
-      dispatch({ type: 'busy', label: null, progress: 100, status: `Generated ${pieces} ${output.buildMode === 'slabs' ? 'slabs' : 'layers'} on ${output.sheets.length} sheet${output.sheets.length === 1 ? '' : 's'}.` });
+      dispatch({ type: 'busy', label: null, progress: 100, status: `Generated ${pieces} ${output.slots ? 'fins and a slotted backer' : output.buildMode === 'slabs' ? 'slabs' : 'layers'} on ${output.sheets.length} sheet${output.sheets.length === 1 ? '' : 's'}.` });
       return 'done';
     } catch (e) {
       say(e instanceof Error ? e.message : String(e));

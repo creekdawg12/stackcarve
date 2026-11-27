@@ -56,8 +56,10 @@ function Drawing({ plan, picture }: { plan: Plan; picture: Picture | null }) {
   // Lay both views out in one box at one scale, leaving room for the dimension lines.
   const VW = 640, VH = 540, left = 58, top = 34, bottom = 52, right = 24;
   const w = preview.widthIn, h = preview.heightIn;
+  // Fins in a slotted backer stand on the board, so the side view draws it against the wall.
+  const board = plan.hardware.kind === 'slots' ? plan.thickness : 0;
   // Dimension the depth the plan states, so the drawing and the quantities agree.
-  const d = section ? Math.max(section.depthIn, plan.size.depth, 0.01) : 0;
+  const d = section ? Math.max(section.depthIn + board, plan.size.depth, 0.01) : 0;
   const between = section ? 64 : 0;
   const scale = Math.min((VW - left - right - between - (section ? 20 : 0)) / (w + d), (VH - top - bottom) / h);
   const fw = w * scale, fh = h * scale, sd = d * scale;
@@ -78,7 +80,8 @@ function Drawing({ plan, picture }: { plan: Plan; picture: Picture | null }) {
       <text className="view-title" x={sx - 10} y={y0 - 12}>SIDE</text>
       <rect className="wall" x={sx - 10} y={y0 - 4} width="10" height={fh + 8} fill="url(#wall-hatch)"/>
       <line className="wall-face" x1={sx} y1={y0 - 4} x2={sx} y2={y0 + fh + 4}/>
-      {section.bands.map((b, i) => <rect key={i} className={stacked ? 'profile slab' : 'profile'} x={sx} y={y0 + b.top * scale} width={b.depth * scale} height={Math.max(0.6, (b.bottom - b.top) * scale + (stacked ? 0 : 0.6))}/>)}
+      {board > 0 && <rect className="profile backer" x={sx} y={y0} width={board * scale} height={fh}/>}
+      {section.bands.map((b, i) => <rect key={i} className={stacked ? 'profile slab' : 'profile'} x={sx + board * scale} y={y0 + b.top * scale} width={b.depth * scale} height={Math.max(0.6, (b.bottom - b.top) * scale + (stacked ? 0 : 0.6))}/>)}
       <Dim x1={sx} y1={y0 + fh + 18} x2={sx + sd} y2={y0 + fh + 18} label={`${num(d, 2)} in`}/>
     </g>}
   </svg>;
@@ -121,7 +124,7 @@ function Quantities({ plan }: { plan: Plan }) {
   const estimate = plan.basis !== 'actual';
   const sheetSize = `${settings.sheetWidth} × ${settings.sheetHeight} in`;
   const rows: { label: string; value: string; detail?: string }[] = [
-    { label: 'Pieces', value: piecesText(plan), detail: `${stockLabel(settings)}${plan.gap > 0 ? `, ${fraction(plan.gap)} in gaps` : ''}${plan.extraParts ? ', plus a backer plate' : ''}` },
+    { label: 'Pieces', value: piecesText(plan), detail: `${stockLabel(settings)}${plan.gap > 0 ? `, ${fraction(plan.gap)} in gaps` : ''}${plan.extraParts ? (plan.hardware.kind === 'slots' ? ', plus the slotted backer' : ', plus a backer plate') : ''}` },
     { label: 'Finished size', value: `${num(plan.size.width)} × ${num(plan.size.height)} in`, detail: plan.mode === 'statue' ? `${num(plan.size.depth)} in deep` : `${num(plan.size.depth, 2)} in off the wall` },
     { label: 'Sheets to cut', value: rangeText(plan.sheets), detail: estimate && plan.sheets.high === 1 ? `${sheetSize}, about ${Math.max(5, Math.round(plan.sheetLoad * 20) * 5)}% of one` : sheetSize },
     { label: 'Stock to buy', value: `${rangeText(plan.stock)} × 4×8`, detail: plan.cost != null ? `about $${Math.round(plan.cost)}` : undefined },
@@ -142,12 +145,14 @@ function Compare() {
   const { field, plan } = usePlan();
   const slabs = effectiveMode(settings) === 'slabs';
   const [kind, setKind] = useState<CompareKind>('thickness');
-  const active: CompareKind = kind === 'gap' && !slabs ? 'thickness' : kind;
+  // A wave wall is not lined up against the other styles: it is a different piece at its own size.
+  const apart = styleOf(settings) === 'wavewall';
+  const active: CompareKind = (kind === 'gap' && !slabs) || (kind === 'style' && apart) ? 'thickness' : kind;
   const rows = useMemo(() => compareRows(active, settings, field).map(r =>
     // Once generated, the row in use shows what actually came out rather than its estimate.
     r.selected && plan.basis === 'actual' ? { ...r, pieces: plan.pieces, sheets: plan.sheets, stock: plan.stock, weightLb: plan.weightLb } : r
   ), [active, settings, field, plan]);
-  const tabs: { id: CompareKind; label: string }[] = [{ id: 'thickness', label: 'Thickness' }, ...(slabs ? [{ id: 'gap' as const, label: 'Gap' }] : []), { id: 'style', label: 'Style' }];
+  const tabs: { id: CompareKind; label: string }[] = [{ id: 'thickness', label: 'Thickness' }, ...(slabs ? [{ id: 'gap' as const, label: 'Gap' }] : []), ...(apart ? [] : [{ id: 'style' as const, label: 'Style' }])];
   return <div className="compare">
     <div className="compare-head">
       <h3>Compare</h3>
@@ -206,7 +211,7 @@ export function PlanSheet() {
     <article className={plan.basis === 'actual' ? 'plan-sheet inked' : 'plan-sheet'} aria-label="Project plan">
       <header className="title-block">
         <div><span>Project</span><b>{projectName || 'Untitled'}</b></div>
-        <div><span>Build</span><b>{style?.label ?? 'Wall art'} from a {photo ? 'photo' : '3D model'}</b></div>
+        <div><span>Build</span><b>{plan.blank ? `${style?.label ?? 'Panel'}, no picture` : `${style?.label ?? 'Wall art'} from a ${photo ? 'photo' : '3D model'}`}</b></div>
         <div><span>Basis</span><b>{basisLabel(plan)}{generatedAt ? `, ${generatedAt}` : ''}</b></div>
         <div><span>Stock</span><b>{stockLabel(settings)}, {settings.sheetWidth} × {settings.sheetHeight}</b></div>
       </header>

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { composeHeightmap, type HeightmapData } from '../relief/heightmap';
+import { composeHeightmap, panelBase, type HeightmapData } from '../relief/heightmap';
 import { fieldFromHeightmap, fieldFromMesh, sampleField, type FrontField } from './field';
 import { actualPlan, estimatePlan, planNotes, type Plan, type PlanNote } from './plan';
 
@@ -30,10 +30,13 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const r = settings.relief;
 
   // Only the settings that shape the depth itself recompute it; size and stock do not.
+  // A whole panel of fins needs no picture: with none, an empty base of the panel's shape stands in.
+  const base = photo ? reliefBase ?? (r.field !== 'none' ? panelBase(r) : null) : null;
   const composed = useMemo(
-    () => photo && reliefBase ? composeHeightmap(reliefBase, { settings: r, mask, preview: false }) : null,
+    () => base ? composeHeightmap(base, { settings: r, mask: base.blank ? null : mask, preview: false }) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [photo, reliefBase, mask, r.invert, r.blackPoint, r.whitePoint, r.gamma, r.blurPx, r.backgroundThreshold, r.depthFloor]
+    [base, mask, r.invert, r.blackPoint, r.whitePoint, r.gamma, r.blurPx, r.backgroundThreshold, r.depthFloor,
+      r.field, r.fieldMargin, r.wavePattern, r.waveHeight, r.waveCount, r.waveAngle, r.waveSeed, r.subjectStep]
   );
 
   // Dragging the rotation rings fires many updates; rasterise the model once they settle.
@@ -45,9 +48,9 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   );
 
   const field = useMemo<FrontField>(() => {
-    if (composed) return fieldFromHeightmap(composed, r.backgroundThreshold);
+    if (composed) return { ...fieldFromHeightmap(composed, r.backgroundThreshold), blank: !!base?.blank };
     return meshField ?? sampleField();
-  }, [composed, meshField, r.backgroundThreshold]);
+  }, [composed, base, meshField, r.backgroundThreshold]);
 
   const estimate = useMemo(() => estimatePlan(settings, field), [settings, field]);
   const actual = useMemo(() => result && !stale ? actualPlan(result, settings) : null, [result, stale, settings]);

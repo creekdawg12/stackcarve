@@ -1,7 +1,7 @@
 import type { MaterialId, ProjectSettings } from '../types';
 import type { FrontField } from './field';
 import { resolveField, type ResolvedField } from './plan';
-import { slabStack } from './cut';
+import { slabStack, stackLayout } from './cut';
 
 /** Sheet-good colours for the preview, as [r, g, b]. */
 const WOOD: Record<MaterialId, [number, number, number]> = {
@@ -50,10 +50,13 @@ export function renderFrontPreview(settings: ProjectSettings, field: FrontField,
   const wood = WOOD[settings.plan.material] ?? WOOD.mdf;
   const t = settings.materialThickness;
   const gap = r.mode === 'slabs' ? Math.max(0, settings.wallArt.slabGap) : 0;
-  const pitch = t + gap;
   const vertical = settings.wallArt.slabDirection === 'vertical';
+  // Slabs stand where the slicer will put them: a whole panel spreads its fins to fill the width.
+  const laid = r.mode === 'slabs' ? stackLayout(settings, r, vertical ? r.cols : r.rows) : null;
+  const pitch = laid ? laid.pitch : t;
   const keep = Math.max(1e-6, r.keep);
-  const backer = r.mode === 'slabs' && settings.wallArt.backerPlate;
+  // Between gapped slabs you see the board behind them: a backer plate, or the slotted backer of a wave wall.
+  const backer = r.mode === 'slabs' && (settings.wallArt.backerPlate || settings.wallArt.mount === 'slots');
   // Distance from the bottom edge is measured the way the slicer measures it.
   const bottomLine = r.photo ? r.rows : field.span.height;
   const layers = Math.max(1, Math.round(keep / t));
@@ -77,12 +80,14 @@ export function renderFrontPreview(settings: ProjectSettings, field: FrontField,
     const i = (py * width + px) * 4;
     if (r.mode === 'slabs') {
       // Position along the stacking direction, in inches from where the slicer starts counting.
-      const along = vertical ? cx * r.cell : (bottomLine - cy) * r.cell;
+      const lead = laid ? laid.start : 0;
+      const along = (vertical ? cx * r.cell : (bottomLine - cy) * r.cell) - lead;
       const index = Math.floor(along / pitch);
       const into = along - index * pitch;
-      const centre = (index * pitch + t / 2) / r.cell;
+      const centre = (lead + index * pitch + t / 2) / r.cell;
       const sx = vertical ? centre : cx, sy = vertical ? cy : bottomLine - centre;
-      const h = into < t ? at(sx, sy) : -1;
+      // Past the last slab, or before the first, there is only the board behind.
+      const h = along >= 0 && into < t && !(r.photo && laid && index >= laid.count) ? at(sx, sy) : -1;
       if (h > 0) {
         // Light from above and from the viewer's left: a profile rising toward the light is brighter.
         const before = vertical ? at(sx, sy - 1) : at(sx - 1, sy), after = vertical ? at(sx, sy + 1) : at(sx + 1, sy);
@@ -128,9 +133,9 @@ export function renderFrontPreview(settings: ProjectSettings, field: FrontField,
 export function renderAnglePreview(settings: ProjectSettings, field: FrontField, maxPx = 620, angleDeg = 34): FrontPreview | null {
   const r = resolveField(settings, field);
   if (r.mode !== 'slabs') return renderFrontPreview(settings, field, maxPx);
-  const { slabs, vertical, samples } = slabStack(settings, r);
+  const { slabs, vertical, samples, pitch } = slabStack(settings, r);
   const t = settings.materialThickness;
-  const gap = Math.max(0, settings.wallArt.slabGap);
+  const gap = Math.max(0, pitch - t);
   const keep = Math.max(1e-6, r.keep);
   // Extent of what will be drawn: slabs that exist, and the stretch of their length that is used.
   let first = -1, last = -1, s0 = samples, s1 = -1;
@@ -161,7 +166,7 @@ export function renderAnglePreview(settings: ProjectSettings, field: FrontField,
     }
   };
   const sampleAt = (along: number) => Math.min(samples - 1, s0 + Math.floor((along + 0.5) / ppi / r.cell));
-  const backer = settings.wallArt.backerPlate && gap > 0;
+  const backer = (settings.wallArt.backerPlate || settings.wallArt.mount === 'slots') && gap > 0;
   // Far slabs first; each nearer one paints over what it hides.
   for (let i = first; i <= last; i++) {
     const slab = slabs[i];
@@ -169,7 +174,7 @@ export function renderAnglePreview(settings: ProjectSettings, field: FrontField,
       const s = sampleAt(along);
       const d = slab.profile[s];
       if (d <= 0) continue;
-      if (backer) fill(project(slab.at, 0), project(slab.at + t + gap, 0), along, 0.46);
+      if (backer) fill(project(slab.at, 0), project(slab.at + pitch, 0), along, 0.46);
       // The long face between this slab and the next, darker toward the wall.
       fill(project(slab.at + t, d), project(slab.at + t, 0), along, 0.6);
       const before = slab.profile[Math.max(0, s - 1)], after = slab.profile[Math.min(samples - 1, s + 1)];
@@ -205,11 +210,13 @@ export function sectionProfile(settings: ProjectSettings, field: FrontField): { 
   }
   const bands: SectionBand[] = [];
   if (r.mode === 'slabs' && settings.wallArt.slabDirection === 'horizontal') {
-    const gap = Math.max(0, settings.wallArt.slabGap), pitch = t + gap;
     const bottomLine = r.photo ? r.rows : field.span.height;
+    const laid = stackLayout(settings, r, bottomLine);
+    const pitch = laid.pitch;
     // One rectangle per slab, counted from the bottom like the slicer does.
     for (let i = 0; ; i++) {
-      const lowIn = i * pitch, highIn = lowIn + t;
+      if (r.photo && i >= laid.count) break;
+      const lowIn = laid.start + i * pitch, highIn = lowIn + t;
       const yBottom = bottomLine - lowIn / r.cell, yTop = bottomLine - highIn / r.cell;
       if (yBottom < box.y0) break;
       if (yTop > box.y1 + 1) continue;

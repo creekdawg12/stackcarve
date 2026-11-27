@@ -16,7 +16,12 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
     rodHoleDiameter: 0.40625,
     backerPlate: false,
     slabDirection: 'horizontal',
-    slabGap: 0
+    slabGap: 0,
+    mount: 'rods',
+    tabLength: 2,
+    tabRowSpacing: 12,
+    bitDiameter: 0.25,
+    slotClearance: 0.01
   },
   wallThickness: 0.75,
   overlapMargin: 0.5,
@@ -50,7 +55,16 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
     depthFloor: 0,
     baseDepth: 1,
     depth: 2.5,
-    sizeTo: 'subject'
+    sizeTo: 'subject',
+    field: 'none',
+    fieldMargin: 0.25,
+    panelHeight: 36,
+    wavePattern: 'swell',
+    waveHeight: 1,
+    waveCount: 1.5,
+    waveAngle: 75,
+    waveSeed: 1,
+    subjectStep: 0.1
   },
   ai: {
     provider: 'meshy',
