@@ -672,3 +672,56 @@ a.btn { text-decoration: none; }
   .notes-cell { grid-template-columns: auto minmax(0, 1fr) !important; }
   .on-wall { grid-template-columns: 1fr !important; }
 }
+
+/* ---------- Wave wall: the Design step ---------- */
+.panel-stage .design-body { flex: none; }
+.panel-design { display: grid; gap: 18px; padding: 14px; align-items: start; }
+.panel-hero { margin: 0; display: grid; gap: 8px; }
+.panel-hero-img { position: relative; width: 100%; aspect-ratio: 3 / 2; border-radius: 10px; overflow: hidden; background: var(--wall); }
+.panel-hero-img img, .panel-hero-img canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.panel-hero figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; font-size: 13.5px; color: var(--text-2); }
+.panel-hero figcaption b { color: var(--text); font-weight: 600; }
+.panel-busy { position: absolute; right: 10px; bottom: 10px; padding: 2px 9px; border-radius: 10px; background: #1b292ed9; color: #fff; font-size: 12px; }
+.panel-wait { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #ffffff40 50%, transparent 70%) var(--wall); background-size: 220% 100%; animation: panel-wait 1.4s linear infinite; }
+@keyframes panel-wait { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .panel-wait { animation: none; } }
+.looks-wrap { display: grid; gap: 6px; min-width: 0; }
+.looks-head { display: flex; align-items: center; gap: 10px; }
+.looks-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
+.looks-wrap > .hint { margin: 0 0 4px; }
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.look { display: grid; gap: 3px; align-content: start; padding: 5px 5px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bench-2); color: var(--text); text-align: left; }
+.look:hover { border-color: var(--line-strong); }
+.look.on { border-color: var(--amber); background: #f0a84b14; }
+.look-img { position: relative; display: block; width: 100%; aspect-ratio: 1; margin-bottom: 3px; border-radius: 6px; overflow: hidden; background: var(--wall); }
+.look-img img, .look-img canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.look-name { padding: 0 3px; font-weight: 600; font-size: 13.5px; }
+.look-blurb { padding: 0 3px; font-size: 12px; line-height: 1.3; color: var(--text-3); }
+.subject-card { display: grid; gap: 4px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bench-2); }
+.subject-card .group-head h2 { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subject-card .chips { margin: 6px 0 8px; }
+.subject-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.subject-ways .btn { flex: 1 1 140px; }
+.place { display: grid; gap: 8px; margin: 4px 0; }
+.place-panel {
+  position: relative; justify-self: center; overflow: hidden; border-radius: 6px;
+  background-color: #cfae7d; box-shadow: inset 0 0 0 1px #00000030; touch-action: none; cursor: grab;
+}
+.place-panel.dragging { cursor: grabbing; }
+.place-panel:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.place-panel img { position: absolute; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.place-size { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 40px; }
+.place-size input { width: 100%; accent-color: var(--amber); }
+.place-size b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+@container (min-width: 900px) {
+  .panel-design { grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr); grid-template-areas: 'hero looks' 'subject looks'; grid-template-rows: auto 1fr; }
+  .panel-design .panel-hero { grid-area: hero; }
+  .panel-design .subject-card { grid-area: subject; align-self: start; }
+  .panel-design .looks-wrap { grid-area: looks; }
+}
+
+/* ---------- A 3D scan on a turntable ---------- */
+.scan-studio { display: grid; gap: 8px; padding: 14px; max-width: 900px; width: 100%; margin: 0 auto; }
+.scan-studio .group-head h2 { font-family: var(--font-tight); font-size: 23px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-view { position: relative; width: 100%; height: min(60vh, 560px); border-radius: 10px; overflow: hidden; background: #f2efe9; touch-action: none; }
+.scan-view canvas { display: block; width: 100%; height: 100%; }

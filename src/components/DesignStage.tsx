@@ -14,17 +14,19 @@ import { copyImage, copyText } from '../utils/clipboard';
 import { downloadBlob } from '../utils/files';
 import { useNextAction } from './nextAction';
 import { PhotoWorkbench } from './PhotoWorkbench';
+import { PanelDesign } from './PanelDesign';
+import { ScanStudio } from './ScanStudio';
 import { PreviewCanvas } from './PreviewCanvas';
 import { Disclosure, Row, Segmented, useNarrow } from './ui';
 
 /** The idea and the hand-off to ChatGPT. Lives in the side panel, or at the top of the stage on a phone. */
-export function IdeaBlock() {
+export function IdeaBlock({ placeholder = 'English bulldog face, grumpy, big jowls' }: { placeholder?: string }) {
   const d = useDesign();
   const id = useId();
   const ready = d.idea.trim().length > 0;
   return <>
     <textarea id={id} className="idea" rows={3} value={d.idea} onChange={e => d.setIdea(e.target.value)}
-      placeholder="English bulldog face, grumpy, big jowls" aria-label="What should it be?"/>
+      placeholder={placeholder} aria-label="What should it be?"/>
     {ready
       // A real link, so the browser opens it as a tap on a link and never as a blocked pop-up.
       ? <a className="btn strong wide" href={d.link} target="_blank" rel="noopener" onClick={d.handOff}>Open ChatGPT with the prompt</a>
@@ -289,7 +291,7 @@ function PicturesView() {
 export function DesignStage() {
   const d = useDesign();
   const { reliefBase, settings } = useStore();
-  const { pickPhoto } = useActions();
+  const { pickPhoto, pickScan } = useActions();
   const { primary } = useNextAction();
   const narrow = useNarrow();
   const canTune = !!reliefBase;
@@ -313,21 +315,41 @@ export function DesignStage() {
     });
   };
 
+  if (d.scan) return <div className="design-stage"><ScanStudio/></div>;
+
+  // A whole panel of fins: how it will look, the looks to start from and a subject, then the tray.
+  if (panel) {
+    return <div className="design-stage panel-stage">
+      <PanelDesign/>
+      {(d.pictures.length > 0 || canTune) && <>
+        <div className="design-bar">
+          <div className="segmented" role="group" aria-label="Show">
+            <button type="button" className={view === 'pictures' ? 'active' : ''} aria-pressed={view === 'pictures'} onClick={() => d.setView('pictures')}>Subjects{d.pictures.length ? ` (${d.pictures.length})` : ''}</button>
+            <button type="button" className={view === 'tune' ? 'active' : ''} aria-pressed={view === 'tune'} disabled={!canTune} title={canTune ? undefined : 'Use a picture first'} onClick={() => d.setView('tune')}>Fine-tune</button>
+          </div>
+          <div className="design-tools">
+            <button type="button" className="btn small" disabled={!judged} title={judged ? 'Copies a numbered sheet of the pictures as cut and opens Claude' : 'Judge the pictures first'} onClick={askClaude}>Ask Claude</button>
+          </div>
+        </div>
+        {view === 'tune' ? <div className="design-tune"><PhotoWorkbench/></div> : <PicturesView/>}
+      </>}
+    </div>;
+  }
+
   if (!d.pictures.length && !canTune) {
     return <div className="design-stage">
       {narrow && <div className="idea-inline"><h2>What should it be?</h2><IdeaBlock/></div>}
       <div className="design-empty">
         <div className="empty-card">
-          <h2>{d.sent ? 'Now paste the picture' : panel ? 'This panel needs no picture' : 'Start with an idea or a picture'}</h2>
+          <h2>{d.sent ? 'Now paste the picture' : 'Start with an idea or a picture'}</h2>
           <p>{d.sent
             ? 'In ChatGPT, copy the picture it made: press and hold it, or right-click, then Copy image. Come back and paste it, or drop the saved file here.'
-            : panel
-              ? 'As it stands it is all fins and waves: shape them on the Plan step, then generate. To have a face or a figure rise out of the waves, describe it for ChatGPT or bring a picture.'
-              : 'Describe what to make and StackCarve writes the prompt for ChatGPT. Or bring your own picture: paste it, drop it here, or choose photos.'}</p>
-          {/* The idea box carries the ChatGPT button; here are the two ways to bring a picture, the next one marked. */}
+            : 'Describe what to make and StackCarve writes the prompt for ChatGPT. Or bring your own picture: paste it, drop it here, or choose photos. A 3D scan from a phone app works too.'}</p>
+          {/* The idea box carries the ChatGPT button; here are the ways to bring a picture, the next one marked. */}
           <div className="empty-actions">
             <button type="button" className={/^Paste/.test(primary.label) ? 'btn primary' : 'btn'} onClick={() => { void d.paste(); }}>Paste a picture</button>
             <button type="button" className={/^Choose/.test(primary.label) ? 'btn primary' : 'btn'} onClick={pickPhoto}>Choose photos</button>
+            <button type="button" className="btn" onClick={pickScan}>Bring a 3D scan</button>
           </div>
         </div>
       </div>

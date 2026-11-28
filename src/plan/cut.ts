@@ -8,8 +8,8 @@ import type { ResolvedField } from './plan';
  * nearest the asked gap.
  */
 export function stackLayout(settings: ProjectSettings, r: ResolvedField, lines: number): SlabLayout & { span: number } {
-  // A panel with no picture is stacked across the width or height typed; anything else across its grid.
-  const span = r.blank ? (settings.wallArt.slabDirection === 'vertical' ? settings.relief.finishedWidth : settings.relief.panelHeight) : lines * r.cell;
+  // A whole panel is stacked across the width or height typed; anything else across its grid.
+  const span = r.typed ? (settings.wallArt.slabDirection === 'vertical' ? settings.relief.finishedWidth : settings.relief.panelHeight) : lines * r.cell;
   const gap = Math.max(0, settings.wallArt.slabGap);
   return { ...slabLayout(span, settings.materialThickness, gap, r.photo ? slabFillFor(settings) : 'round', r.photo ? panelBorder(settings) : 0), span };
 }

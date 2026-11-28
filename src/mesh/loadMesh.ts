@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MeshModel } from '../types';
 import { repairGeometry } from './repair';
@@ -39,8 +40,13 @@ export async function loadMeshFile(file: File): Promise<MeshModel> {
       new GLTFLoader().parse(buffer, '', resolve, reject);
     });
     geometry = geometryFromObject(gltf.scene);
+  } else if (ext === 'ply') {
+    geometry = new PLYLoader().parse(buffer);
+    for (const name of Object.keys(geometry.attributes)) if (name !== 'position' && name !== 'normal') geometry.deleteAttribute(name);
+    // A point cloud has nothing to slice or look at.
+    if (!geometry.index) throw new Error('That PLY file holds points, not a surface. Export the scan as a mesh.');
   } else {
-    throw new Error('Supported mesh formats are STL, OBJ, and GLB.');
+    throw new Error('Supported mesh formats are STL, OBJ, GLB and PLY.');
   }
 
   const { geometry: repaired, diagnostics } = repairGeometry(geometry);

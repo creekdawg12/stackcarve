@@ -10,6 +10,8 @@ import { intake, newId, quarter as cutQuarters } from './intake';
 import { SUBJECT_WAVE_HEIGHT, topPick } from './judge';
 import { clearTray, readPrefs, readTray, rememberOnDesign, wasOnDesign, writePrefs, writeTray, type DesignPrefs } from './storage';
 import { TRAY_LIMIT, type Picture } from './types';
+import { loadMeshFile } from '../mesh/loadMesh';
+import type { MeshModel } from '../types';
 
 /** What the stage shows in the Design step: the pictures side by side, or the bench for the one in use. */
 export type DesignView = 'pictures' | 'tune';
@@ -69,7 +71,19 @@ interface DesignValue {
   /** Empty the tray. With everything set, the idea goes too, for a fresh project. */
   clear: (everything?: boolean) => void;
   say: (status: string) => void;
+
+  /** A 3D scan open in the scan view, to look at from the side wanted and add to the tray. */
+  scan: { model: MeshModel; name: string } | null;
+  openScan: (file: File) => Promise<void>;
+  closeScan: () => void;
+  /** Add pictures that arrive with depth and a cutout already made, such as views of a 3D scan. */
+  addReady: (pictures: ReadyPicture[]) => void;
+  /** Stop using the picture in use. On a panel, the subject goes and the fins and waves stay. */
+  stopUsing: () => void;
 }
+
+/** A picture with its depth and cutout already made, before it has a place in the tray. */
+export type ReadyPicture = Pick<Picture, 'name' | 'dataUrl' | 'mimeType' | 'width' | 'height' | 'depth' | 'mask' | 'maskFrom'>;
 
 const Ctx = createContext<DesignValue | null>(null);
 
@@ -90,6 +104,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   // The last pasted sheet, kept so a split that came out wrong can be redone as plain quarters.
   const [lastSheet, setLastSheet] = useState<{ blob: Blob; ids: string[] } | null>(null);
+  const [scan, setScan] = useState<{ model: MeshModel; name: string } | null>(null);
 
   // Async work reads the latest state through refs; closures would hold the state from when it started.
   const picturesRef = useRef(pictures); picturesRef.current = pictures;
@@ -325,6 +340,41 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'reliefBase', base: null, mask: null });
   }, [dispatch]);
 
+  const stopUsing = useCallback(() => {
+    if (!activeRef.current) return;
+    const name = picturesRef.current.find(p => p.id === activeRef.current)?.name ?? 'the picture';
+    release([activeRef.current]);
+    const r = settingsRef.current.relief;
+    const panel = r.field !== 'none';
+    // The waves were lowered so the subject stood clear; with it gone they come back up.
+    if (panel && r.waveHeight <= SUBJECT_WAVE_HEIGHT + 1e-6) dispatch({ type: 'relief', value: { waveHeight: 1 } });
+    say(panel ? `Took ${name} off the panel. It is all fins and waves again, and the waves are back to full height.` : `Stopped using ${name}.`);
+  }, [dispatch, release, say]);
+
+  const openScan = useCallback(async (file: File) => {
+    dispatch({ type: 'busy', label: 'Opening the 3D scan', progress: 30, status: `Reading ${file.name}…` });
+    try {
+      const model = await loadMeshFile(file);
+      setScan({ model, name: file.name.replace(/\.[^.]+$/, '') || 'Scan' });
+      if (stepRef.current !== 'source') dispatch({ type: 'step', value: 'source' });
+      dispatch({ type: 'busy', label: null, progress: 100, status: 'Turn the scan until it looks the way it should come out of the wall, then add that view.' });
+    } catch (e) {
+      dispatch({ type: 'busy', label: null, status: `Could not open that 3D file (${e instanceof Error ? e.message : String(e)}).` });
+    }
+  }, [dispatch]);
+
+  const closeScan = useCallback(() => setScan(null), []);
+
+  const addReady = useCallback((ready: ReadyPicture[]) => {
+    const room = TRAY_LIMIT - picturesRef.current.length;
+    if (room <= 0) return say(`The tray holds ${TRAY_LIMIT} pictures. Remove some before adding more.`);
+    const added: Picture[] = ready.slice(0, room).map(p => ({ ...p, id: newId(), position: null, state: p.depth ? 'ready' : 'new', addedAt: Date.now() }));
+    setPictures(ps => [...ps, ...added]);
+    setSelectedId(added[0].id);
+    setView('pictures');
+    say(`${plural(added.length, 'view')} added to the tray. ${added.length < ready.length ? 'The tray is full. ' : ''}Add another from a different side, or tap one to see how it carves.`);
+  }, [say]);
+
   const quarter = useCallback(async (id: string) => {
     const p = picturesRef.current.find(x => x.id === id);
     if (!p) return;
@@ -476,8 +526,10 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     prompt, link, sent, handOff, openChatGpt, copyPrompt,
     angled: prefs.angled, setAngled: v => patchPrefs({ angled: v }),
     pictures, activeId, selectedId, select: setSelectedId, view, setView, waiting,
-    addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say
-  }), [prefs, patchPrefs, template, prompt, link, sent, handOff, openChatGpt, copyPrompt, pictures, activeId, selectedId, view, waiting, addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say]);
+    addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say,
+    scan, openScan, closeScan, addReady, stopUsing
+  }), [prefs, patchPrefs, template, prompt, link, sent, handOff, openChatGpt, copyPrompt, pictures, activeId, selectedId, view, waiting, addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say,
+    scan, openScan, closeScan, addReady, stopUsing]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

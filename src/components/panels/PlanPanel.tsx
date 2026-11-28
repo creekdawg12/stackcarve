@@ -1,5 +1,6 @@
 import { useStore } from '../../store';
-import { WAVE_PATTERNS } from '../../relief/waves';
+import { WAVE_PATTERNS, wavePatternInfo } from '../../relief/waves';
+import { lookOf } from '../../relief/looks';
 import { useActions } from '../../actions';
 import { usePlan } from '../../plan/PlanContext';
 import { effectiveMode } from '../../plan/plan';
@@ -15,7 +16,7 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /** The brief: the handful of decisions that set what gets built and what it takes. */
 export function PlanPanel() {
-  const { settings, patchSettings, reliefBase } = useStore();
+  const { settings, patchSettings, reliefBase, dispatch } = useStore();
   const { setStyle, setSource } = useActions();
   const { plan } = usePlan();
   const photo = settings.inputMode === 'relief';
@@ -30,7 +31,8 @@ export function PlanPanel() {
   const wave = style === 'wavewall';
   const r = settings.relief;
   const finsUp = settings.wallArt.slabDirection === 'vertical';
-  const pattern = WAVE_PATTERNS.find(p => p.id === r.wavePattern);
+  const pattern = wavePatternInfo(r.wavePattern);
+  const look = lookOf(r);
 
   return <div className="step-panel">
     <section className="group">
@@ -47,9 +49,7 @@ export function PlanPanel() {
       {wave
         ? <>
           <NumberField label="Panel width" hint={finsUp ? 'edge to edge of the backer' : 'the fins are this long'} value={r.finishedWidth} min={4} onChange={n => setRelief({ finishedWidth: n })}/>
-          {reliefBase
-            ? <Readout label="Panel height" hint="follows the picture and its margin" value={`${num(plan.size.height)} in`}/>
-            : <NumberField label="Panel height" hint={finsUp ? 'the fins are this long' : 'edge to edge of the backer'} value={r.panelHeight} min={4} onChange={n => setRelief({ panelHeight: n })}/>}
+          <NumberField label="Panel height" hint={finsUp ? 'the fins are this long' : 'edge to edge of the backer'} value={r.panelHeight} min={4} onChange={n => setRelief({ panelHeight: n })}/>
           <NumberField label="Deepest fin" hint="off the backer" value={r.depth} min={0.5} onChange={n => setRelief({ depth: Math.max(n, r.baseDepth + 0.25) })}/>
           <NumberField label="Shallowest fin" hint="in the troughs" value={r.baseDepth} min={0.5} step={0.125} onChange={n => setRelief({ baseDepth: Math.min(Math.max(0.5, n), r.depth - 0.25) })}/>
         </>
@@ -78,23 +78,22 @@ export function PlanPanel() {
         <Segmented label="Surface" value={r.field === 'flat' ? 'flat' : 'waves'} onChange={v => setRelief({ field: v })}
           options={[{ value: 'waves', label: 'Waves' }, { value: 'flat', label: 'Flat' }]}/>
       </Row>
+      <button type="button" className="btn wide" onClick={() => dispatch({ type: 'step', value: 'source' })}>{look ? `${look.label}: see all the looks` : 'See all the looks'}</button>
       {r.field === 'waves' && <>
         <Row label="Pattern">
           <select aria-label="Pattern" value={r.wavePattern} onChange={e => setRelief({ wavePattern: e.target.value as typeof r.wavePattern })}>
             {WAVE_PATTERNS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Row>
-        {pattern && <p className="hint">{pattern.blurb}</p>}
+        <p className="hint">{pattern.blurb}</p>
         <button type="button" className="btn" onClick={() => setRelief({ waveSeed: (r.waveSeed % 9973) + 1 })}>Shuffle the waves</button>
         <NumberField label="Wave height" hint="share of the depth" value={Math.round(r.waveHeight * 100)} min={5} max={100} step={5} suffix="%" onChange={n => setRelief({ waveHeight: Math.max(0.05, Math.min(1, n / 100)) })}/>
-        <NumberField label="Crests across" hint="more makes smaller waves" value={r.waveCount} min={0.25} max={12} step={0.25} suffix="" onChange={n => setRelief({ waveCount: Math.max(0.25, Math.min(12, n)) })}/>
-        <NumberField label="Direction" hint="0 runs across, 90 runs up" value={r.waveAngle} min={0} step={5} suffix="°" onChange={n => setRelief({ waveAngle: ((n % 180) + 180) % 180 })}/>
+        <NumberField label={pattern.countLabel} hint="more makes them smaller" value={r.waveCount} min={0.25} max={12} step={0.25} suffix="" onChange={n => setRelief({ waveCount: Math.max(0.25, Math.min(12, n)) })}/>
+        {pattern.angle && <NumberField label="Direction" hint="0 runs across, 90 runs up" value={r.waveAngle} min={0} step={5} suffix="°" onChange={n => setRelief({ waveAngle: ((n % 180) + 180) % 180 })}/>}
       </>}
-      {reliefBase && <>
-        <NumberField label="Margin around the picture" hint="share of its width" value={Math.round(r.fieldMargin * 100)} min={0} max={200} step={5} suffix="%" onChange={n => setRelief({ fieldMargin: Math.max(0, Math.min(2, n / 100)) })}/>
-        <p className="hint">The subject in your picture rises out of this surface. Lower waves let it stand clear.</p>
-      </>}
-      {!reliefBase && <p className="hint">This panel needs no picture. Add one on the Design step to have a face or a figure rise out of the waves.</p>}
+      <p className="hint">{reliefBase
+        ? 'Your subject rises out of this surface. Move it and size it on the Design step; lower waves let it stand clear.'
+        : 'This panel needs no picture. On the Design step, a face or a figure can rise out of the waves, from a picture or a 3D scan.'}</p>
     </section>}
 
     <section className="group">

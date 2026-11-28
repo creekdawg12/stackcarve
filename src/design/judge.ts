@@ -1,5 +1,5 @@
-import type { ProjectSettings } from '../types';
-import { composeHeightmap, suggestFloor } from '../relief/heightmap';
+import type { ProjectSettings, ReliefBase, ReliefSettings } from '../types';
+import { composeHeightmap, subjectBox, suggestFloor } from '../relief/heightmap';
 import { fieldFromHeightmap, type FrontField } from '../plan/field';
 import { estimatePlan, type Plan } from '../plan/plan';
 import { scoreField, type Scores } from './score';
@@ -24,9 +24,26 @@ export function reliefFor(picture: Picture, settings: ProjectSettings): ProjectS
   return { ...base, depthFloor: suggestFloor(picture.depth, picture.mask, base) };
 }
 
-/** Judge a field that is already composed (the picture in use shares the plan's own field). */
-export function judgeField(settings: ProjectSettings, field: FrontField): Judgement {
-  return { field, plan: estimatePlan(settings, field), scores: scoreField(settings, field) };
+/**
+ * On a panel, a picture becomes a subject rising out of the fins, so it is scored as that subject:
+ * cut out on its own, at the size it is placed at. Scoring the whole panel would grade the waves.
+ */
+export function subjectScores(settings: ProjectSettings, relief: ReliefSettings, base: ReliefBase, mask: Uint8Array | null): Scores {
+  const box = subjectBox(relief, base.width, base.height);
+  const alone: ReliefSettings = { ...relief, field: 'none', sizeTo: 'frame', finishedWidth: box.widthIn };
+  const composed = composeHeightmap(base, { settings: alone, mask, preview: false });
+  return scoreField({ ...settings, inputMode: 'relief', relief: alone }, fieldFromHeightmap(composed, alone.backgroundThreshold));
+}
+
+/**
+ * Judge a field that is already composed (the picture in use shares the plan's own field). On a
+ * panel, pass the picture's depth and cutout so the subject is scored on its own.
+ */
+export function judgeField(settings: ProjectSettings, field: FrontField, subject?: { base: ReliefBase; mask: Uint8Array | null } | null): Judgement {
+  const scores = subject && settings.relief.field !== 'none'
+    ? subjectScores(settings, settings.relief, subject.base, subject.mask)
+    : scoreField(settings, field);
+  return { field, plan: estimatePlan(settings, field), scores };
 }
 
 const cache = new WeakMap<Picture, { settings: ProjectSettings; result: Judgement }>();
@@ -43,7 +60,7 @@ export function judgePicture(picture: Picture, settings: ProjectSettings): Judge
   const composed = composeHeightmap(picture.depth, { settings: relief, mask: picture.mask, preview: false });
   const field = fieldFromHeightmap(composed, relief.backgroundThreshold);
   // Scored as a photo build whatever the project is set to right now.
-  const result = judgeField({ ...settings, inputMode: 'relief', relief }, field);
+  const result = judgeField({ ...settings, inputMode: 'relief', relief }, field, { base: picture.depth, mask: picture.mask });
   cache.set(picture, { settings, result });
   return result;
 }

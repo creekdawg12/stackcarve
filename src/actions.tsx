@@ -14,6 +14,12 @@ import { STYLES, type StyleId } from './presets';
 import { clearAutosave, decodeAutosaveRelief, readAutosave, flushAutosave, scheduleAutosave, type AutosaveRecord } from './utils/autosave';
 import type { ReliefBase } from './types';
 
+/**
+ * 3D files by extension, and by type as well: an iPhone greys out files whose type it does not
+ * recognise from the extensions alone, and scan apps save GLB and PLY files as plain binary.
+ */
+const MODEL_TYPES = '.stl,.obj,.glb,.ply,model/gltf-binary,model/stl,model/obj,application/sla,application/octet-stream';
+
 export type GenerateOutcome = 'done' | 'needs-input' | 'cancelled' | 'failed';
 
 /** Counts the pieces a result holds, leaving the backer plate out. */
@@ -24,6 +30,8 @@ export function pieceCount(result: { layers: { parts: { role?: string }[] }[] })
 export interface Actions {
   pickPhoto: () => void;
   pickMesh: () => void;
+  /** Choose a 3D scan to look at and add views of to the tray, as subjects for a photo style. */
+  pickScan: () => void;
   pickProject: () => void;
   /** keepRelief: depth is about to be supplied from a saved project. keepTuning: the wall plane belongs to this photo already. */
   loadPhoto: (file: File, options?: { keepRelief?: boolean; keepTuning?: boolean }) => Promise<void>;
@@ -55,10 +63,11 @@ const Ctx = createContext<Actions | null>(null);
 
 export function ActionsProvider({ children }: { children: React.ReactNode }) {
   const { settings, patchSettings, sourceAsset, mesh, reliefBase, mask, result, projectName, unsavedAi, dispatch } = useStore();
-  const { addImages, clear: clearTray, forget: forgetPicture } = useDesign();
+  const { addImages, clear: clearTray, forget: forgetPicture, openScan } = useDesign();
   const [restorable, setRestorable] = useState<AutosaveRecord | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const meshInput = useRef<HTMLInputElement>(null);
+  const scanInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
 
   const say = useCallback((status: string) => dispatch({ type: 'busy', label: null, status }), [dispatch]);
@@ -208,14 +217,19 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
 
   const loadAny = useCallback(async (file: File) => {
     const name = file.name.toLowerCase();
-    if (/\.(stl|obj|glb)$/.test(name)) { if (settings.inputMode === 'relief') patchSettings({ inputMode: 'mesh' }); return loadMesh(file); }
+    if (/\.(stl|obj|glb|ply)$/.test(name)) {
+      // On a wave wall a 3D file is a subject to rise out of the fins; elsewhere it is the model to slice.
+      if (settings.inputMode === 'relief' && settings.relief.field !== 'none') return openScan(file);
+      if (settings.inputMode === 'relief') patchSettings({ inputMode: 'mesh' });
+      return loadMesh(file);
+    }
     if (/\.json$/.test(name)) return loadProject(file);
     if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(name)) {
       if (settings.inputMode !== 'relief') setSource('photo');
       return addImages([file]);
     }
     say(`${file.name} is not a photo, a 3D model or a StackCarve project.`);
-  }, [addImages, loadMesh, loadProject, patchSettings, say, setSource, settings.inputMode]);
+  }, [addImages, loadMesh, loadProject, openScan, patchSettings, say, setSource, settings.inputMode, settings.relief.field]);
 
   const loadDropped = useCallback((data: DataTransfer | null) => {
     const files = Array.from(data?.files ?? []);
@@ -301,6 +315,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Actions>(() => ({
     pickPhoto: () => photoInput.current?.click(),
     pickMesh: () => meshInput.current?.click(),
+    pickScan: () => scanInput.current?.click(),
     pickProject: () => projectInput.current?.click(),
     loadPhoto, loadMesh, loadSample, loadAny, loadDropped, runDepth, runCutout, thresholdMask, clearMask, generate,
     saveProject, newProject, exportZip, setStyle, setSource, generateWithMeshy,
@@ -320,7 +335,8 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
       e.target.value = ''; // choosing the same file again should still fire
       if (files.length) void addImages(files);
     }}/>
-    <input ref={meshInput} id="mesh-file" hidden type="file" accept=".stl,.obj,.glb" onChange={pick(loadMesh)}/>
+    <input ref={meshInput} id="mesh-file" hidden type="file" accept={MODEL_TYPES} onChange={pick(loadMesh)}/>
+    <input ref={scanInput} id="scan-file" hidden type="file" accept={MODEL_TYPES} onChange={pick(openScan)}/>
     <input ref={projectInput} id="project-file" hidden type="file" accept=".json" onChange={pick(loadProject)}/>
   </Ctx.Provider>;
 }

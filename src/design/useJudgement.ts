@@ -19,15 +19,17 @@ export function photoBrief(settings: ProjectSettings): ProjectSettings {
  * a wall plane fitted to each.
  */
 export function useJudgement(picture: Picture | null): Judgement | null {
-  const { settings } = useStore();
+  const { settings, reliefBase, mask } = useStore();
   const { activeId } = useDesign();
   const { field } = usePlan();
   return useMemo(() => {
     if (!picture?.depth) return null;
     const brief = photoBrief(settings);
-    if (picture.id === activeId && field.kind === 'photo' && settings.inputMode === 'relief') return judgeField(brief, field);
+    if (picture.id === activeId && field.kind === 'photo' && settings.inputMode === 'relief') {
+      return judgeField(brief, field, reliefBase && !reliefBase.blank ? { base: reliefBase, mask } : null);
+    }
     return judgePicture(picture, brief);
-  }, [picture, activeId, field, settings]);
+  }, [picture, activeId, field, settings, reliefBase, mask]);
 }
 
 /** The picture drawn as the slicer would cut it: angled for slab builds when asked, otherwise from the front. */

@@ -81,8 +81,8 @@ export interface ResolvedField {
   rows: number;
   /** Extent, in cells, of what is left of the subject in front of the wall plane. */
   span: { width: number; height: number };
-  /** A panel with no picture: its size is the width and height typed, not read off the grid. */
-  blank: boolean;
+  /** A whole panel: its size is the width and height typed, not read off the grid. */
+  typed: boolean;
 }
 
 export function effectiveMode(settings: ProjectSettings): BuildMode {
@@ -137,7 +137,7 @@ export function resolveField(settings: ProjectSettings, field: FrontField): Reso
     // A shallow relief keeps only the front of the model, so the piece is smaller than the model's outline.
     if (wallArt && x1 >= x0) span = { width: Math.min(field.span.width, x1 - x0 + 1), height: Math.min(field.span.height, y1 - y0 + 1) };
   }
-  return { mode, photo, cell, keep, front, back, inside, cols, rows, span, blank: photo && field.blank === true };
+  return { mode, photo, cell, keep, front, back, inside, cols, rows, span, typed: photo && (field.panel === true || field.blank === true) };
 }
 
 /** First-fit shelf packing of bounding boxes: a floor on sheets when parts are too big to share one. */
@@ -254,8 +254,8 @@ function cutSlabs(settings: ProjectSettings, r: ResolvedField, field: FrontField
   const lines = r.photo ? (vertical ? r.cols : r.rows) : (vertical ? field.span.width : field.span.height);
   const samples = vertical ? r.rows : r.cols;
   const { count: n, pitch, start, span } = stackLayout(settings, r, lines);
-  // A panel with no picture is as long as typed; the grid only says how its surface runs.
-  const typedLength = r.blank ? (vertical ? settings.relief.panelHeight : settings.relief.finishedWidth) : 0;
+  // A whole panel is as long as typed; the grid only says how its surface runs.
+  const typedLength = r.typed ? (vertical ? settings.relief.panelHeight : settings.relief.finishedWidth) : 0;
   const minArea = Math.max(settings.minFeature * settings.minFeature, r.photo ? settings.relief.minIslandArea : 0);
   const pieces: Piece[] = [];
   const profile = new Float32Array(samples);
@@ -266,7 +266,7 @@ function cutSlabs(settings: ProjectSettings, r: ResolvedField, field: FrontField
       // The slab shows the closest point anywhere in its band.
       const at = start + i * pitch;
       a0 = Math.floor(at / r.cell + 1e-9);
-      if (r.blank) a0 = Math.min(a0, lines - 1);
+      if (r.typed) a0 = Math.min(a0, lines - 1);
       a1 = Math.max(a0, Math.ceil(Math.min(span, at + t) / r.cell - 1e-9) - 1);
     } else {
       // A mesh slab is the plane section through the middle of its thickness.

@@ -9,6 +9,8 @@ export interface HeightmapData {
   previewUrl: string;
   /** Cutout mask when one was used: 0 = background. */
   mask?: Uint8Array;
+  /** A whole panel of fins at the width and height typed, with or without a subject placed on it. */
+  panel?: boolean;
 }
 
 function gaussianKernel(radius: number) {
@@ -96,6 +98,8 @@ export interface ComposeOptions {
   mask?: Uint8Array | null;
   /** Skip the preview image (tests and workers). */
   preview?: boolean;
+  /** A panel's grid, in points along its longer side. Fewer for quick previews; 360 when cutting. */
+  panelCells?: number;
 }
 
 /**
@@ -149,10 +153,13 @@ export function composeHeightmap(base: ReliefBase, options: ComposeOptions): Hei
   }
   const insideMin = Math.min(0.999, settings.backgroundThreshold + 0.002);
   if (settings.field !== 'none') {
+    // The panel is always the size typed; a picture becomes a subject placed on it.
+    const grid = base.blank && !options.panelCells ? base : panelBase(settings, options.panelCells);
+    const subject = base.blank ? null : { width, height, values, mask: mask ?? null };
     // A panel's floor sits a rounding error above the threshold, so the shallowest fin is the depth typed.
-    const panel = fieldPanel({ width, height, values, mask: mask ?? null, blank: !!base.blank }, settings, Math.min(0.999, settings.backgroundThreshold + 1e-5));
+    const panel = fieldPanel(grid.width, grid.height, subject, settings, Math.min(0.999, settings.backgroundThreshold + 1e-5));
     const url = options.preview !== false ? renderHeightmapPreview(panel, settings.backgroundThreshold) : '';
-    return { ...panel, previewUrl: url };
+    return { ...panel, previewUrl: url, panel: true };
   }
   if (mask) {
     for (let i = 0; i < values.length; i++) values[i] = mask[i] ? Math.max(insideMin, values[i]) : 0;
@@ -161,18 +168,48 @@ export function composeHeightmap(base: ReliefBase, options: ComposeOptions): Hei
   return { width, height, values, previewUrl, mask: mask ?? undefined };
 }
 
+/** Where a subject sits on a panel's grid. Panel points are spaced `cell` inches apart. */
+export interface SubjectBox {
+  /** The subject's middle, in panel points from the left and from the top. */
+  cx: number;
+  cy: number;
+  /** Panel points per picture pixel. */
+  scale: number;
+  /** Inches per panel point. */
+  cell: number;
+  /** The picture's frame on the panel, in inches. */
+  widthIn: number;
+  heightIn: number;
+}
+
 /**
- * A whole panel of fins: the field (flat, or in waves) everywhere, with the subject rising out of
- * it. The picture's frame grows by the margin on every side; an empty panel keeps its own shape.
- * Every cell is part of the piece, so there is no cutout in the result.
+ * The subject's place on a panel: as big as it can be while fitting, times the size asked for,
+ * with its middle where asked. The grid is the panel's own (panelBase), so this is the same box
+ * the composer, the slicer and the views all use.
+ */
+export function subjectBox(relief: ReliefSettings, pictureWidth: number, pictureHeight: number, panelWidth?: number, panelHeight?: number): SubjectBox {
+  const grid = panelWidth && panelHeight ? { width: panelWidth, height: panelHeight } : panelBase(relief);
+  const cell = relief.finishedWidth / Math.max(1, grid.width - 1);
+  const pw = Math.max(1, pictureWidth - 1), ph = Math.max(1, pictureHeight - 1);
+  const size = Math.max(0.05, Math.min(2, Number.isFinite(relief.subjectSize) ? relief.subjectSize : 0.8));
+  const scale = size * Math.min((grid.width - 1) / pw, (grid.height - 1) / ph);
+  const at = (v: number) => Math.max(-0.5, Math.min(1.5, Number.isFinite(v) ? v : 0.5));
+  return {
+    cx: at(relief.subjectX) * (grid.width - 1), cy: at(relief.subjectY) * (grid.height - 1), scale, cell,
+    widthIn: pw * scale * cell, heightIn: ph * scale * cell
+  };
+}
+
+/**
+ * A whole panel of fins: the field (flat, or in waves) everywhere, with the subject, if there is
+ * one, rising out of it where it was placed. Every cell is part of the piece, so there is no cutout.
  */
 function fieldPanel(
-  map: { width: number; height: number; values: ArrayLike<number>; mask: Uint8Array | null; blank: boolean },
+  width: number, height: number,
+  subject: { width: number; height: number; values: ArrayLike<number>; mask: Uint8Array | null } | null,
   settings: ReliefSettings, insideMin: number
 ): { width: number; height: number; values: Float32Array } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
-  const pad = map.blank ? 0 : Math.round(map.width * clamp(settings.fieldMargin, 0, 2));
-  const width = map.width + 2 * pad, height = map.height + 2 * pad;
   const out = new Float32Array(width * height);
   const threshold = settings.backgroundThreshold;
   const step = clamp(settings.subjectStep, 0, 0.6);
@@ -193,23 +230,46 @@ function fieldPanel(
     }
     if (hi - lo > 1e-6) for (let i = 0; i < swell.length; i++) swell[i] = (swell[i] - lo) / (hi - lo);
   }
+  const box = subject ? subjectBox(settings, subject.width, subject.height, width, height) : null;
   for (let y = 0; y < height; y++) {
-    const sy = y - pad;
     for (let x = 0; x < width; x++) {
       let n = swell ? share * swell[y * width + x] : 0;
-      const sx = x - pad;
-      if (!map.blank && sx >= 0 && sx < map.width && sy >= 0 && sy < map.height) {
-        const i = sy * map.width + sx, v = map.values[i];
-        // The subject is what the cutout kept, or with no cutout, whatever stands clear of the background.
-        if (map.mask ? map.mask[i] !== 0 : v >= threshold) {
-          const rise = clamp((v - threshold) / Math.max(1e-6, 1 - threshold), 0, 1);
-          n = Math.max(n, step + (1 - step) * rise);
-        }
+      if (subject && box) {
+        const rise = sampleSubject(subject, (x - box.cx) / box.scale + (subject.width - 1) / 2, (y - box.cy) / box.scale + (subject.height - 1) / 2, threshold);
+        if (rise >= 0) n = Math.max(n, step + (1 - step) * rise);
       }
       out[y * width + x] = insideMin + n * (1 - insideMin);
     }
   }
   return { width, height, values: out };
+}
+
+/**
+ * How far the subject rises at one spot of the picture (0 at the wall plane, 1 at its closest),
+ * or -1 where the spot is background or off the picture. Between pixels the values are blended,
+ * counting only pixels the cutout kept, and the spot is the subject's where most of them are.
+ */
+function sampleSubject(s: { width: number; height: number; values: ArrayLike<number>; mask: Uint8Array | null }, sx: number, sy: number, threshold: number): number {
+  if (sx < -0.5 || sy < -0.5 || sx > s.width - 0.5 || sy > s.height - 0.5) return -1;
+  const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
+  let kept = 0, sum = 0, all = 0, plain = 0;
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    const x = Math.max(0, Math.min(s.width - 1, x0 + i)), y = Math.max(0, Math.min(s.height - 1, y0 + j));
+    const w = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+    const k = y * s.width + x, v = s.values[k];
+    all += w; plain += w * v;
+    if (!s.mask || s.mask[k]) { kept += w; sum += w * v; }
+  }
+  let v: number;
+  if (s.mask) {
+    if (kept < 0.5 * all) return -1;
+    v = sum / kept;
+  } else {
+    v = plain / all;
+    // With no cutout, the subject is whatever stands clear of the background.
+    if (v < threshold) return -1;
+  }
+  return Math.max(0, Math.min(1, (v - threshold) / Math.max(1e-6, 1 - threshold)));
 }
 
 const blankPanels = new Map<string, ReliefBase>();
@@ -218,15 +278,17 @@ const blankPanels = new Map<string, ReliefBase>();
  * panel's width and height. The same object comes back for the same shape, so views that depend
  * on it do not rebuild on every render.
  */
-export function panelBase(relief: ReliefSettings): ReliefBase {
+export function panelBase(relief: Pick<ReliefSettings, 'finishedWidth' | 'panelHeight'>, cells = 360): ReliefBase {
   const aspect = Math.max(0.1, Math.min(10, relief.finishedWidth / Math.max(1, relief.panelHeight)));
-  // The grid is measured between its first and last points, so pick the one near 360 on the long side
-  // whose shape comes closest to the panel's: the fins then come out the height typed, not a cell short.
+  // The grid is measured between its first and last points, so pick the one near the asked size on the
+  // long side whose shape comes closest to the panel's: the fins then come out the height typed, not a cell short.
   const ratio = aspect >= 1 ? 1 / aspect : aspect; // short side over long side
-  let long = 360, short = Math.max(16, Math.round(359 * ratio) + 1), best = Infinity;
-  for (let n = 320; n <= 400; n++) {
-    const m = Math.max(15, Math.round(n * ratio));
-    const miss = Math.abs(m / n - ratio) + Math.abs(n - 359) * 1e-9;
+  const target = Math.max(24, Math.round(cells)) - 1;
+  const lo = Math.max(16, Math.round(target * 0.89)), hi = Math.round(target * 1.11);
+  let long = target + 1, short = Math.max(16, Math.round(target * ratio) + 1), best = Infinity;
+  for (let n = lo; n <= hi; n++) {
+    const m = Math.max(8, Math.round(n * ratio));
+    const miss = Math.abs(m / n - ratio) + Math.abs(n - target) * 1e-9;
     if (miss < best) { best = miss; long = n + 1; short = m + 1; }
   }
   const width = aspect >= 1 ? long : short;

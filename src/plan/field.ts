@@ -14,6 +14,8 @@ export interface FrontField {
   kind: 'photo' | 'mesh' | 'sample';
   /** A panel with no picture in it: nothing but the field of fins. */
   blank?: boolean;
+  /** A whole panel of fins at the size typed, with or without a subject on it. */
+  panel?: boolean;
   cols: number;
   rows: number;
   /** Front surface, row 0 at the top. Meaningful only where inside is set. */
@@ -45,7 +47,7 @@ function boxOf(inside: Uint8Array, cols: number, rows: number) {
 }
 
 /** Field from a composed photo heightmap (0 to 1, background below the threshold). */
-export function fieldFromHeightmap(map: { values: ArrayLike<number>; width: number; height: number }, threshold: number, maxCells = 256): FrontField {
+export function fieldFromHeightmap(map: { values: ArrayLike<number>; width: number; height: number; panel?: boolean }, threshold: number, maxCells = 256): FrontField {
   const stride = Math.max(1, Math.ceil(Math.max(map.width, map.height) / maxCells));
   const cols = Math.ceil(map.width / stride), rows = Math.ceil(map.height / stride);
   const behind = new Float32Array(cols * rows);
@@ -80,7 +82,7 @@ export function fieldFromHeightmap(map: { values: ArrayLike<number>; width: numb
   const spanCells = px1 >= px0
     ? { width: (px1 - px0 + 1) / stride, height: (py1 - py0 + 1) / stride }
     : { width: cols, height: rows };
-  return { kind: 'photo', cols, rows, behind, behindBack: null, inside, box, span: spanCells, maxBehind, volume: 0 };
+  return { kind: 'photo', cols, rows, behind, behindBack: null, inside, box, span: spanCells, maxBehind, volume: 0, ...(map.panel ? { panel: true } : {}) };
 }
 
 /** How a model is looked at: wall art from in front (+Z), statues from the side with the slice axis up. */
@@ -92,11 +94,17 @@ export type FrontView = 'wall' | Axis;
  * estimated without slicing the model.
  */
 export function fieldFromMesh(geometry: THREE.BufferGeometry, rotationDeg: { x: number; y: number; z: number }, view: FrontView = 'wall', maxCells = 200): FrontField | null {
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(rotationDeg.x), THREE.MathUtils.degToRad(rotationDeg.y), THREE.MathUtils.degToRad(rotationDeg.z), 'XYZ'));
+  return fieldFromMeshMatrix(geometry, m, view, maxCells);
+}
+
+/** The same, for a model turned by any rotation: a 3D scan seen from wherever it was looked at. */
+export function fieldFromMeshMatrix(geometry: THREE.BufferGeometry, rotation: THREE.Matrix4, view: FrontView = 'wall', maxCells = 200): FrontField | null {
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
   if (!pos || pos.count < 3) return null;
   const index = geometry.index;
-  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
-    THREE.MathUtils.degToRad(rotationDeg.x), THREE.MathUtils.degToRad(rotationDeg.y), THREE.MathUtils.degToRad(rotationDeg.z), 'XYZ')).elements;
+  const m = rotation.elements;
   const n = pos.count;
   // u = to the viewer's right, v = up, w = toward the viewer.
   const U = new Float32Array(n), V = new Float32Array(n), W = new Float32Array(n);

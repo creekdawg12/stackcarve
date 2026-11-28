@@ -24,7 +24,7 @@ export interface SourceAsset {
 /** Where the photo's depth comes from: pixel brightness, or the in-browser depth model. */
 export type ReliefSource = 'luminance' | 'depth';
 /** The pattern of a wave field. */
-export type WavePattern = 'swell' | 'ripple' | 'dunes';
+export type WavePattern = 'swell' | 'ripple' | 'dunes' | 'sand' | 'rings' | 'ridges' | 'terraces' | 'stones' | 'folds' | 'flow';
 /** What surrounds the subject: nothing (the subject is cut out), or a whole panel of fins, flat or in waves. */
 export type ReliefField = 'none' | 'flat' | 'waves';
 export type SlabDirection = 'horizontal' | 'vertical';
@@ -53,10 +53,16 @@ export interface ReliefSettings {
   sizeTo: 'subject' | 'frame';
   /** 'none' cuts the subject out. 'flat' and 'waves' keep a whole panel of fins that the subject rises out of. */
   field: ReliefField;
-  /** Field added on every side of a picture, as a share of the picture's width. */
-  fieldMargin: number;
-  /** Height in inches of a panel that has no picture. With a picture, the picture sets the shape. */
+  /** Height of a whole panel of fins, in inches. Its width is finishedWidth. */
   panelHeight: number;
+  /**
+   * A subject on a panel: how big it is, as a share of the largest it could be and still fit
+   * (1 touches the panel's edges on its tighter side), and where its middle sits, as shares of the
+   * panel's width (from the left) and height (from the top).
+   */
+  subjectSize: number;
+  subjectX: number;
+  subjectY: number;
   wavePattern: WavePattern;
   /** How high the waves rise, as a share of the relief depth: 0 to 1. */
   waveHeight: number;

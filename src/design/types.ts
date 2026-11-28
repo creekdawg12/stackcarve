@@ -21,8 +21,8 @@ export interface Picture {
   depth: ReliefBase | null;
   /** Cutout on the working grid, 0 = background. Null when the picture has none yet. */
   mask: Uint8Array | null;
-  /** How the cutout was made: from transparency, from a plain background, or with the cutout tools. */
-  maskFrom: 'transparent' | 'plain' | 'tool' | null;
+  /** How the cutout was made: from transparency, from a plain background, with the cutout tools, or from a 3D scan. */
+  maskFrom: 'transparent' | 'plain' | 'tool' | 'scan' | null;
   state: 'new' | 'judging' | 'ready' | 'failed';
   error?: string;
   addedAt: number;

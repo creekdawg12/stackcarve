@@ -32,11 +32,13 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   // Only the settings that shape the depth itself recompute it; size and stock do not.
   // A whole panel of fins needs no picture: with none, an empty base of the panel's shape stands in.
   const base = photo ? reliefBase ?? (r.field !== 'none' ? panelBase(r) : null) : null;
+  // A panel's grid follows its shape, and a subject is placed on it, so those count too.
+  const panelShape = photo && r.field !== 'none' ? `${r.finishedWidth}x${r.panelHeight}` : '';
   const composed = useMemo(
     () => base ? composeHeightmap(base, { settings: r, mask: base.blank ? null : mask, preview: false }) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [base, mask, r.invert, r.blackPoint, r.whitePoint, r.gamma, r.blurPx, r.backgroundThreshold, r.depthFloor,
-      r.field, r.fieldMargin, r.wavePattern, r.waveHeight, r.waveCount, r.waveAngle, r.waveSeed, r.subjectStep]
+      r.field, panelShape, r.subjectSize, r.subjectX, r.subjectY, r.wavePattern, r.waveHeight, r.waveCount, r.waveAngle, r.waveSeed, r.subjectStep]
   );
 
   // Dragging the rotation rings fires many updates; rasterise the model once they settle.

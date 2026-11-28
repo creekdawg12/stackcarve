@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { START_SETTINGS, applyStyle, styleOf } from '../presets';
 import { waveAt, WAVE_PATTERNS } from '../relief/waves';
-import { composeHeightmap, panelBase } from '../relief/heightmap';
+import { composeHeightmap, panelBase, subjectBox } from '../relief/heightmap';
 import { buildResult, sourceReady } from '../engine/generate';
 import { nestParts } from '../engine/nest';
 import { panelBorder, slabFillFor, slabLayout } from '../relief/slabs';
@@ -87,7 +87,7 @@ describe('a whole panel of fins', () => {
     expect(new Set(Array.from(flat.values).map(v => v.toFixed(5))).size).toBe(1);
   });
 
-  it('lets a subject rise out of the field, with a margin around its picture', () => {
+  it('lets a subject rise out of the field, where it is placed and as big as asked', () => {
     const size = 80;
     const values = new Float32Array(size * size), mask = new Uint8Array(size * size);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -95,23 +95,51 @@ describe('a whole panel of fins', () => {
       if (r < 1) { mask[y * size + x] = 255; values[y * size + x] = Math.sqrt(1 - r * r); }
     }
     const base: ReliefBase = { source: 'depth', width: size, height: size, values };
-    const relief = { ...WAVE.relief, source: 'depth' as const, blurPx: 0, fieldMargin: 0.25, waveHeight: 0.3, subjectStep: 0.1 };
+    const relief = { ...WAVE.relief, source: 'depth' as const, blurPx: 0, waveHeight: 0.3, subjectStep: 0.1, subjectSize: 0.8, subjectX: 0.5, subjectY: 0.5 };
     const map = composeHeightmap(base, { settings: relief, mask, preview: false });
-    expect(map.width).toBe(size + 2 * 20);
-    expect(map.height).toBe(size + 2 * 20);
-    const at = (x: number, y: number) => map.values[(y + 20) * map.width + (x + 20)];
-    // The middle of the subject is the closest point; the field never rises past the wave height.
-    expect(at(40, 40)).toBeGreaterThan(0.97);
+    // The panel keeps the size typed: the picture is placed on it, not wrapped in a margin.
+    const grid = panelBase(relief);
+    expect(map.panel).toBe(true);
+    expect([map.width, map.height]).toEqual([grid.width, grid.height]);
+    const peak = (m: typeof map) => {
+      let best = -1, at = 0;
+      for (let i = 0; i < m.values.length; i++) if (m.values[i] > best) { best = m.values[i]; at = i; }
+      return { value: best, x: at % m.width, y: Math.floor(at / m.width) };
+    };
+    // The middle of the subject is the closest point, and it sits in the middle of the panel.
+    const top = peak(map);
+    expect(top.value).toBeGreaterThan(0.97);
+    expect(Math.abs(top.x - (map.width - 1) / 2)).toBeLessThan(3);
+    expect(Math.abs(top.y - (map.height - 1) / 2)).toBeLessThan(3);
+    // The field never rises past the wave height away from the subject.
     let field = 0;
     for (let x = 0; x < map.width; x++) field = Math.max(field, map.values[2 * map.width + x]);
     expect(field).toBeLessThan(0.36);
+    // Moved and shrunk, the subject goes where it is put and covers less of the panel.
+    const covered = (m: typeof map, over: number) => { let n = 0; for (const v of m.values) if (v > over) n++; return n; };
+    const flatPlain = { ...relief, field: 'flat' as const };
+    const moved = composeHeightmap(base, { settings: { ...flatPlain, subjectX: 0.25, subjectY: 0.3, subjectSize: 0.4 }, mask, preview: false });
+    const where = peak(moved);
+    expect(Math.abs(where.x - 0.25 * (moved.width - 1))).toBeLessThan(3);
+    expect(Math.abs(where.y - 0.3 * (moved.height - 1))).toBeLessThan(3);
+    const big = composeHeightmap(base, { settings: { ...flatPlain, subjectSize: 0.8 }, mask, preview: false });
+    const ground = moved.values[0];
+    expect(covered(moved, ground + 0.05) / covered(big, ground + 0.05)).toBeCloseTo(0.25, 1);
+    // The subject's width on the panel, in inches, is what the box says.
+    const box = subjectBox({ ...flatPlain, subjectSize: 0.8 }, size, size);
+    expect(box.widthIn).toBeCloseTo(0.8 * Math.min(relief.finishedWidth, relief.panelHeight), 6);
+    // Half off the edge is allowed: the panel crops it.
+    const off = composeHeightmap(base, { settings: { ...flatPlain, subjectX: 1 }, mask, preview: false });
+    expect(peak(off).x).toBeGreaterThan(off.width - 4);
     // Even the subject's rim stands off the flat field by the step.
-    const flat = composeHeightmap(base, { settings: { ...relief, field: 'flat' }, mask, preview: false });
-    const rim = flat.values[(40 + 20) * flat.width + (11 + 20)], ground = flat.values[0];
+    const rimRow = Math.round((big.height - 1) / 2);
+    let rim = Infinity;
+    for (let x = 0; x < big.width; x++) { const v = big.values[rimRow * big.width + x]; if (v > ground + 0.05) rim = Math.min(rim, v); }
     expect(rim - ground).toBeGreaterThan(0.08);
     // With the field off the same picture is cut out as before.
     const cut = composeHeightmap(base, { settings: { ...relief, field: 'none' }, mask, preview: false });
     expect(cut.width).toBe(size);
+    expect(cut.panel).toBeUndefined();
     expect(cut.values[0]).toBe(0);
   });
 });

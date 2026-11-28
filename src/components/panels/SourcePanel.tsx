@@ -31,7 +31,7 @@ function CarveCard() {
 
 function PhotoSource() {
   const { settings, sourceAsset, reliefBase, mask, dispatch } = useStore();
-  const { runDepth, runCutout, thresholdMask, clearMask, pickPhoto } = useActions();
+  const { runDepth, runCutout, thresholdMask, clearMask, pickPhoto, pickScan } = useActions();
   const design = useDesign();
   const narrow = useNarrow();
   const r = settings.relief;
@@ -40,19 +40,23 @@ function PhotoSource() {
   const depthDone = reliefBase?.source === 'depth';
   const waiting = design.waiting.length;
   const active = design.pictures.find(p => p.id === design.activeId) ?? null;
+  // On a panel the idea box sits with the subject on the stage, below the looks.
+  const panel = r.field !== 'none';
+  const scanned = active?.maskFrom === 'scan';
 
   return <div className="step-panel">
-    {!narrow && <section className="group">
+    {!narrow && !panel && <section className="group">
       <h2>What should it be?</h2>
       <IdeaBlock/>
     </section>}
 
     <section className="group">
-      <div className="group-head"><h2>Pictures</h2>{design.pictures.length > 0 && <span className="count">{design.pictures.length} in the tray</span>}</div>
+      <div className="group-head"><h2>{panel ? 'Subjects' : 'Pictures'}</h2>{design.pictures.length > 0 && <span className="count">{design.pictures.length} in the tray</span>}</div>
       <div className="btn-row">
         <button type="button" className="btn" onClick={() => { void design.paste(); }}>Paste</button>
         <button type="button" className="btn" onClick={pickPhoto}>Choose photos</button>
       </div>
+      <button type="button" className="btn wide" onClick={pickScan}>Bring a 3D scan</button>
       <p className="hint">{waiting > 0
         ? `${waiting} waiting to be judged. Judging estimates depth on this device and shows each one as cut.`
         : 'Paste, drop or choose. A sheet of several designs comes apart into one picture each.'}</p>
@@ -63,16 +67,22 @@ function PhotoSource() {
       <h2>The picture in use</h2>
       <p className="in-use">{active?.name ?? (sourceAsset?.kind === 'image' ? sourceAsset.name : 'Photo')}</p>
       <CarveCard/>
-      <ol className="todo">
-        <li className={depthDone ? 'done' : ''}>
-          <div><b>{depthDone && <Check/>}Depth</b><small>{depthDone ? 'Estimated from the picture' : 'Brightness is standing in for depth'}</small></div>
-          <button type="button" className={depthDone ? 'btn' : 'btn strong'} onClick={runDepth}>{depthDone ? 'Redo' : 'Estimate depth'}</button>
-        </li>
-        <li className={mask ? 'done' : ''}>
-          <div><b>{mask && <Check/>}Cutout</b><small>{mask ? (active?.maskFrom === 'plain' ? 'Plain background cut away' : active?.maskFrom === 'transparent' ? 'Taken from the transparent background' : 'Background removed') : 'The whole picture is the piece'}</small></div>
-          <button type="button" className={mask ? 'btn' : 'btn strong'} onClick={runCutout}>{mask ? 'Redo' : 'Cut out subject'}</button>
-        </li>
-      </ol>
+      {scanned
+        // A scan's depth is measured and its outline exact: there is nothing to estimate or cut out.
+        ? <ol className="todo">
+          <li className="done"><div><b><Check/>Depth</b><small>Measured from the 3D scan</small></div></li>
+          <li className="done"><div><b><Check/>Cutout</b><small>The scan's own outline</small></div></li>
+        </ol>
+        : <ol className="todo">
+          <li className={depthDone ? 'done' : ''}>
+            <div><b>{depthDone && <Check/>}Depth</b><small>{depthDone ? 'Estimated from the picture' : 'Brightness is standing in for depth'}</small></div>
+            <button type="button" className={depthDone ? 'btn' : 'btn strong'} onClick={runDepth}>{depthDone ? 'Redo' : 'Estimate depth'}</button>
+          </li>
+          <li className={mask ? 'done' : ''}>
+            <div><b>{mask && <Check/>}Cutout</b><small>{mask ? (active?.maskFrom === 'plain' ? 'Plain background cut away' : active?.maskFrom === 'transparent' ? 'Taken from the transparent background' : 'Background removed') : 'The whole picture is the piece'}</small></div>
+            <button type="button" className={mask ? 'btn' : 'btn strong'} onClick={runCutout}>{mask ? 'Redo' : 'Cut out subject'}</button>
+          </li>
+        </ol>}
       <p className="hint">Under Fine-tune, paint on the picture to fix the cutout. Red areas are left out of the piece.</p>
     </section>}
 
