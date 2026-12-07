@@ -17,7 +17,7 @@ The app is four steps across the top. Any step can be opened at any time; the ma
    The numbers start as a rough estimate for a typical portrait, tighten to an estimate measured off your photo or model once it is loaded, and are replaced by the generated figures (in ink, with the total cut length) after Generate. **Print this plan** gives a one-page sheet for the shop.
 
    Under **Depth off the wall**, slab builds offer quick depths: **Low relief**, **Deep** and **Half round** (15, 30 and 50 percent of the width) for a photo, and **Front third**, **Front half** and **Whole model** for a 3D model.
-2. **Design** or **Model.** For a photo build, this is where the picture comes from: describe the piece and have ChatGPT draw it, bring your own photo, or take a view of a 3D scan. Each picture is shown as it would be cut and scored, and one is chosen (see Design, below). For a wave wall, the step opens on a picture of the panel and a gallery of looks, with an optional subject. For a model: turn it the right way up.
+2. **Design** or **Model.** For a photo build, this is where the picture comes from: describe the piece and have ChatGPT draw it, bring your own photo, or take a view of a 3D scan. Each picture is shown as it would be cut and scored, and one is chosen (see Design, below). For a wave wall, the step opens on a picture of the panel and a gallery of looks, with an optional subject. For a model: choose the file and turn it the right way up, or, with no model yet, follow the three steps there from a description to a 3D file (see Model, below).
 3. **Slices.** Generate, then check the piece in 3D, as raw sheet or painted white or black. The panel lists what came out and anything to check before cutting. The rod map, hollowing, rods or pins, and part numbers are tucked into folds here.
 4. **Sheets.** The nested sheets, the **Before you cut** checklist, and the cut files.
 
@@ -43,6 +43,18 @@ Wall art only needs a picture, because StackCarve works the depth out on the dev
 **The prompt** fold shows the text that is sent and lets you edit it; `{idea}` marks where your idea goes. The built-in prompt asks for what the depth model and a router both need: one matte gray material under soft, even light (so shading reads as shape, not as paint or shadow), a straight-on view, deep rounded forms with a strong outline, no thin or floating parts, and a plain white background with space around each design (so the designs can be told apart and cut out).
 
 Pictures wait in a tray of up to 12. The tray, the idea and any prompt edits are kept in this browser only, so leaving for ChatGPT and coming back loses nothing, even if a tablet drops the tab in the meantime. A project file saves the picture in use, with its depth and cutout, and not the rest of the tray.
+
+## Model: from a description to a 3D file
+
+A 3D model gives the truest piece, because it has real sides and undercuts where a picture only has a front. With no model file to hand, the Model step walks from a description to one in three steps. StackCarve writes the prompt and points the way; the drawing and the modelling happen on other sites, on your own accounts.
+
+1. **Describe it.** Tap an idea (a man in sunglasses, a bulldog, a horse and others; a sitting bear or an owl for a statue) or type your own, then **Open ChatGPT with the prompt**. The prompt asks for one picture of the subject as a matte gray clay sculpture: a whole solid and not a relief, seen a little from one side so the depth can be read, with bold forms, nothing thin, and anything worn (glasses, a hat) thick and joined on. Save the picture ChatGPT makes. A photo you already have can go straight to step 2.
+2. **Turn the picture into a 3D file.** Upload it to an image-to-3D site and download the model as GLB, OBJ or STL. The step links to Hunyuan 3D, Tripo and Meshy. Each is its own service with its own sign-in and limits, and what is free changes: in December 2026 Hunyuan 3D and Tripo had free tiers with limits, and Meshy let only paid plans download from its current engine. Only the shape is used, so skip the texture where a site lets you.
+3. **Bring the file here.** **Choose the 3D file**, turn it to face you, and generate. If the shape is off, ask ChatGPT to change the picture and run it through again.
+
+A picture first, and not a text-to-3D box, because the subject can be seen and put right before a 3D run is spent on it. The idea is the same one the Design step uses, and it is kept in this browser with a note that the prompt went out, so a phone that drops the tab while you are away comes back to the Model step with the idea still there.
+
+With a key from a paid Meshy plan, **Make a model from a photo** in the same step does step 2 without leaving the app (see Meshy image-to-3D, below).
 
 ## Five ways to build
 
@@ -143,6 +155,7 @@ Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an
 - **3D scans as subjects:** a scan on a turntable, rasterised from the side you choose into measured depth and an exact cutout, for any photo style.
 - **Design:** a prompt handed to ChatGPT by link and clipboard, sheets taken apart by background and connected subjects with a quarter-cut fallback, each picture judged on the device as it would be cut (detail kept, sturdiness), follow-up prompts, and a contact sheet for a second opinion.
 - **Planning:** estimates from a front view of the subject (photo depth, a rasterised model, or a built-in sample), checked against the real slicer and nester in the tests; sheet counts are given as a range when the estimate straddles a sheet.
+- **Model from a description:** three steps in the Model step, from an idea to a 3D file: a ChatGPT prompt for a picture made to be turned into a solid (a bust for wall art, a stout whole figure for a statue), links to image-to-3D sites, and the file brought back. No API and no key.
 - **Model from a photo:** pluggable `ImageTo3DProvider` interface with a Meshy implementation, under the Model step. The API key stays in browser `localStorage`.
 - **Slicing:** statue slices along X, Y, or Z; terraced slices parallel to the wall with a back-plane cut and silhouette base; slab slices clipped to a flat back, horizontal or vertical, touching or gapped.
 - **Hollowing:** wall inset, solid caps, neighbour overlap clamping, back-zone protection, minimum-feature filter.
@@ -250,7 +263,7 @@ Sections are cut with a deterministic triangle-plane sectioner and stitched into
 ```text
 src/
   components/   step panels, plan sheet, design stage, Three.js model/slice views, sheet view
-  design/       ChatGPT prompt, sheet splitting, carve scores, picture tray and its storage
+  design/       ChatGPT prompts for a picture and for a 3D model, sheet splitting, carve scores, picture tray and its storage
   plan/         front field, estimates, notes, compare rows, style and angled previews
   engine/       hollowing, dowels, rods and wall-art geometry, etching, nesting, pipeline
   export/       DXF, SVG, ZIP, checklist, rod map, project JSON

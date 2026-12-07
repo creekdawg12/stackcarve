@@ -5,12 +5,17 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import { useStore } from '../store';
 import { useActions } from '../actions';
 import { EmptyStage } from './EmptyStage';
+import { ModelIdeaBlock } from './ModelIdea';
+import { useNextAction } from './nextAction';
+import { useNarrow } from './ui';
 
 export function ModelViewport() {
   const host = useRef<HTMLDivElement>(null);
   const modelRef = useRef<THREE.Object3D | null>(null);
   const { mesh, settings, patchSettings } = useStore();
   const { loadSample } = useActions();
+  const { primary } = useNextAction();
+  const narrow = useNarrow();
   const wallArt = settings.inputMode !== 'relief' && settings.buildMode !== 'statue';
   const rot = settings.rotationDeg;
 
@@ -93,7 +98,27 @@ export function ModelViewport() {
   }, [rot.x, rot.y, rot.z]);
 
   if (!mesh) {
-    return <EmptyStage title="Add your 3D model" extra={<button type="button" className="btn" onClick={loadSample}>Try the sample head</button>}>An STL, OBJ or GLB file. Drop it here or choose one.</EmptyStage>;
+    const sample = <button type="button" className="btn" onClick={loadSample}>Try the sample head</button>;
+    // A phone has no side panel on show, so the way from a description to a model sits here, under the model's own card.
+    if (narrow) {
+      return <div className="design-stage">
+        <div className="design-empty model-empty">
+          <div className="empty-card">
+            <h2>Add your 3D model</h2>
+            <p>An STL, OBJ or GLB file. No model yet? The steps below take you from a description to one.</p>
+            <div className="empty-actions">
+              <button type="button" className="btn primary" onClick={primary.run}>{primary.label}</button>
+              {sample}
+            </div>
+          </div>
+        </div>
+        <div className="idea-inline model-idea">
+          <h2>Make one from a description</h2>
+          <ModelIdeaBlock/>
+        </div>
+      </div>;
+    }
+    return <EmptyStage title="Add your 3D model" extra={sample}>An STL, OBJ or GLB file. Drop it here or choose one. No model yet? The panel beside this takes you from a description to a 3D file.</EmptyStage>;
   }
   return <div className="viewport" ref={host}>
     <div className="viewport-hint">{wallArt ? 'You are looking at the wall. Turn the model until it faces you with the top up.' : 'Drag the rings to stand the model the way it will be stacked.'}</div>
