@@ -6,6 +6,7 @@ import { makeProject } from './project';
 import { downloadBlob } from '../utils/files';
 import { buildChecklist, checklistText } from './checklist';
 import { actualPlan } from '../plan/plan';
+import { fastenersText, hasThroughRods, rodMapSvg, rodStock, rodTotals } from './rodmap';
 
 export async function exportAll(name: string, result: PipelineResult, settings: ProjectSettings, sourceAsset: SourceAsset | null) {
   const safe = name.trim().replace(/[^a-z0-9_-]+/gi, '_') || 'stackcarve';
@@ -33,6 +34,10 @@ export async function exportAll(name: string, result: PipelineResult, settings: 
     notes.push(result.slabDirection === 'vertical'
       ? `Vertical slabs: stack 1 (viewer's left) to ${pieces} (right), flat back edges against a straight board.`
       : `Horizontal slabs: stack 1 (bottom) to ${pieces} (top), flat back edges against a straight board.`);
+    if (hasThroughRods(result)) {
+      const totals = rodTotals(result);
+      notes.push(`Hardware: ${totals.count} rods from ${rodStock(settings.wallArt.rodHoleDiameter)} (${(totals.totalLength / 12).toFixed(1)} ft in all), ${fastenersText(totals)}, ${totals.spacers} spacers ${gap.toFixed(3)} in long. The rods run through the slabs; see ${safe}_rod-map.svg for where each one goes.`);
+    }
     if (gap > 1e-6) notes.push(`Slabs are spaced ${gap.toFixed(3)} in apart. Slide one spacer sleeve (inner diameter to suit the rod, ${gap.toFixed(3)} in long) onto each rod between neighbouring slabs. Spacer totals: ${result.rods.map(r => `${r.columnId} × ${r.spacerCount}`).join(', ') || 'none'}.`);
     for (const r of result.rods) notes.push(`Rod ${r.columnId}: x = ${r.x.toFixed(3)} in in slab coordinates, ${r.offBack.toFixed(3)} in off the back edge, hole Ø ${r.holeDiameter.toFixed(3)} in, runs through slabs ${r.fromLayer + 1} to ${r.toLayer + 1}, cut ${r.length.toFixed(2)} in long.`);
     if (!result.rods.length) notes.push('No rods fit: glue slabs by eye against the back edge.');
@@ -44,6 +49,7 @@ export async function exportAll(name: string, result: PipelineResult, settings: 
   notes.push('', 'BEFORE YOU CUT', checklistText(buildChecklist(result, settings)));
   notes.push('', 'Warnings at export time:', ...result.warnings.map(w => `- [${w.severity}] ${w.message}`));
   zip.file(`${safe}_assembly.txt`, notes.join('\n'));
+  if (hasThroughRods(result)) zip.file(`${safe}_rod-map.svg`, rodMapSvg(result, `${name}: rod map`));
   zip.file(`${safe}_sheet-map.csv`, ['sheet,part,layer,rotation,x,y,nested_in', ...result.sheets.flatMap(sheet => sheet.placements.map(p => {
     const part = parts.find(x => x.id === p.partId)!;
     return [sheet.index + 1, part.label, part.layerIndex + 1, p.rotation, p.x.toFixed(4), p.y.toFixed(4), p.nestedInPartId ?? ''].join(',');

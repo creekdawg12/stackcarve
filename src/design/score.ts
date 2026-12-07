@@ -228,7 +228,10 @@ export function scoreField(settings: ProjectSettings, field: FrontField): Scores
         : detail >= FAIR ? `Fine detail is lost at this ${cutWord}. Bolder forms, thinner stock or a bigger piece would hold more.`
           : `Much of the detail is finer than the ${slabs ? 'slabs' : 'layers'} can show.`,
     sturdy: fragile === 0 ? 'No loose or sliver-thin pieces.'
-      : `${fragile} of ${pieces} pieces ${fragile === 1 ? 'is' : 'are'} loose or very small and would be placed by hand.`
+      // Slabs standing apart hang on rods: with no backer plate behind, a piece too small for a rod is left out.
+      : slabs && settings.wallArt.mount !== 'slots' && settings.wallArt.slabGap > 0 && !settings.wallArt.backerPlate
+        ? `${fragile} of ${pieces} pieces ${fragile === 1 ? 'is' : 'are'} loose or very small. With no backer plate to glue to, ${fragile === 1 ? 'it' : 'they'} would be left out.`
+        : `${fragile} of ${pieces} pieces ${fragile === 1 ? 'is' : 'are'} loose or very small and would be placed by hand.`
   };
 
   const across = Math.max(4, Math.floor((r.span.width * r.cell) / (2 * pitch)));

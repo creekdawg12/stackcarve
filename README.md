@@ -1,6 +1,6 @@
 # StackCarve
 
-StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a layered sheet sculpture, or for a wall panel of wave-cut fins. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
+StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a sheet sculpture: thin slabs standing apart on rods like a sliced head, a stack of layers, or a wall panel of wave-cut fins. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
 
 Live app: https://creekdawg12.github.io/stackcarve/
 
@@ -15,8 +15,10 @@ The app is four steps across the top. Any step can be opened at any time; the ma
    - **Notes:** whether the largest part fits the sheet, whether the job fits the stock on hand (with one-tap fixes such as a size that fits), too many or too few pieces, and when the weight calls for a French cleat.
 
    The numbers start as a rough estimate for a typical portrait, tighten to an estimate measured off your photo or model once it is loaded, and are replaced by the generated figures (in ink, with the total cut length) after Generate. **Print this plan** gives a one-page sheet for the shop.
+
+   Under **Depth off the wall**, slab builds offer quick depths: **Low relief**, **Deep** and **Half round** (15, 30 and 50 percent of the width) for a photo, and **Front third**, **Front half** and **Whole model** for a 3D model.
 2. **Design** or **Model.** For a photo build, this is where the picture comes from: describe the piece and have ChatGPT draw it, bring your own photo, or take a view of a 3D scan. Each picture is shown as it would be cut and scored, and one is chosen (see Design, below). For a wave wall, the step opens on a picture of the panel and a gallery of looks, with an optional subject. For a model: turn it the right way up.
-3. **Slices.** Generate, then check the piece in 3D. The panel lists what came out and anything to check before cutting. Hollowing, rods or pins, and part numbers are tucked into folds here.
+3. **Slices.** Generate, then check the piece in 3D, as raw sheet or painted white or black. The panel lists what came out and anything to check before cutting. The rod map, hollowing, rods or pins, and part numbers are tucked into folds here.
 4. **Sheets.** The nested sheets, the **Before you cut** checklist, and the cut files.
 
 The last brief is remembered in the browser, so the app reopens on your stock and sizes. **New project** in the menu at the top right clears it.
@@ -42,16 +44,30 @@ Wall art only needs a picture, because StackCarve works the depth out on the dev
 
 Pictures wait in a tray of up to 12. The tray, the idea and any prompt edits are kept in this browser only, so leaving for ChatGPT and coming back loses nothing, even if a tablet drops the tab in the meantime. A project file saves the picture in use, with its depth and cutout, and not the rest of the tray.
 
-## Four ways to build
+## Five ways to build
 
-| Style | What it makes | Alignment | Where the numbers go |
+| Style | What it makes | What holds it | Where the numbers go |
 |---|---|---|---|
+| **Line-art slabs** | Thin slabs on edge with air between them, like a sliced sculpture: a head or a figure coming out of the wall in deep relief | Threaded rods through the body of the slabs, a spacer in every gap, nuts on the ends | In the strip along the back edge |
 | **Wave wall** | A whole panel of fins on edge: waves on their own, or a subject rising out of them. Needs no picture | Tabs on each fin tapped into a slotted backer board | In the hidden strip along the back edge |
-| **Statue** | Free-standing stack, slices across the axis you pick | Two pins at every layer joint | Anywhere the next layer covers |
 | **Face plaque** (terraced) | Layers parallel to the wall, contour-map look. Layer 1 sits on the wall | Short pins between neighbours, only where the layer two steps up hides the hole | Under the next layer toward the viewer |
-| **Line-art slabs** and **Solid slabs** | Slabs on edge with a flat back against the wall, spaced apart or touching, running up and down or side to side | Two rods through a hidden strip along the back edge, shared by every slab | In the back strip, under the next slab |
+| **Solid slabs** | Slabs on edge, touching, with a flat back against the wall, for a solid carved look | Glue, lined up on two rods through a hidden strip along the back edge | In the back strip, under the next slab |
+| **Statue** | Free-standing stack, slices across the axis you pick | Two pins at every layer joint | Anywhere the next layer covers |
 
-A photo builds a plaque or slabs from a depth map (see below). A statue needs a 3D model.
+A photo builds a plaque or slabs from a depth map (see below). A statue needs a 3D model. A 3D model also gives the truest slabs: the real shape all the way round, undercuts and all, where a photo only knows the front.
+
+### Line-art slabs: a sliced sculpture on rods
+
+This is the piece you see cut from a 3D head and hung on a wall: forty or so profiles of the face, each a thin plate standing on edge, with a gap between each and the next. Dead on it reads as fine lines; step to one side and the lines close up into the form.
+
+- **Depth makes it.** A new piece opens half as deep as it is wide (20 in wide, 10 in off the wall), and that depth follows the width until you type one of your own. A real head cut off at the ears is a little over half as deep as it is wide. A depth you set is kept, also when you switch styles; the other styles open shallow.
+- **The gap** opens one and a half slabs wide: 3/8 in for 1/4 in stock. Wider uses less wood and shows more wall.
+- **Rods through the slabs.** Slabs that stand apart are held by their rods and nothing else, and a thin plate held only along its back edge bows, closing the gap at the front where it shows. So the rods run through the body of the slabs: two along the back edge that nearly every slab shares, then as many more as it takes for no part of a slab to be further than **Furthest from a rod** (Slices step, 4 in to start with) from one. A rod passes through a row of neighbouring slabs and stops where the next is too small to take a hole. Rods are kept 3/4 in or more back from the profile, the top and the bottom, so they sit in the shadow between the slabs; only a slab with no room for that gets a hole nearer its edge.
+- **Hardware.** Holes are drawn 9/32 in for 1/4-20 threaded rod. Every rod takes a spacer in every gap it crosses (print them, or cut them from tube), and a washer and nut on each end, which clamp the stack into one rigid piece. A rod that ends inside the stack, against the next slab, takes a thin nut, which fits in the gap; with a gap too small for one (under 3/16 in for 1/4-20 rod), that end is cut flush and glued into its last slab with a drop of epoxy. The plan gives the count of rods, the feet of rod to buy and the spacers; the checklist gives each rod's cut length.
+- **The rod map** (Slices step, and `rod-map.svg` in the download) draws every slab's outline over the others, seen from the side, with each rod marked and its cut length, the slabs it passes through and its spacers listed. It is the drawing to have at the bench.
+- **Hanging.** Upright slabs hang by the upper rod along the back edge: two screw hooks in the wall under it, each in a gap. For a heavy piece, or for slabs that run side to side (whose rods stand upright), turn on **Add a backer plate to hang it by**: the flat backs glue to a plate cut to the outline, which takes a French cleat.
+- **Pieces no rod can hold.** A sliver at the end of the stack, or the tip of an ear cut off from its slab, may be too small for a hole. With no backer plate there is nothing to hold it, so it is left out and the checks say how many were. With a backer plate it is cut, and listed for gluing to the plate.
+- **Hollows sealed inside a model.** Scans and generated models often carry surfaces inside them: the inside of a mouth, an eyeball, a hollow shell. A hole that solid slabs close off at both ends is such a pocket and is cut solid. A hole that comes out into the open, like the loop of a handle or the space behind a pair of glasses, is kept.
 
 Wall art from a model needs it oriented face toward you with the top up. The Model step shows that view, with the grid as the wall and an orange arrow for up. The rotation rings, the quick buttons (Stand it up, Turn it around) and the exact angles all work.
 
@@ -79,9 +95,9 @@ This is how wave wall cladding is built: every fin has a straight back edge with
 ### Slabs
 
 - **Slabs run** up and down (stacked left to right) or side to side (stacked bottom to top).
-- **Gap between slabs** spaces them apart: the piece reads as line art and uses about half the wood. Spacer sleeves on the rods hold the gap (3D print them, or use nuts on threaded rod); the plan, the checklist and `assembly.txt` list the count and length.
-- **Hidden strip at the back** (Slices step) is reserved for rod holes and numbers. Hollowing never eats it.
-- **Rod hole** is what gets routed; 13/32 in suits 3/8 in rod.
+- **Gap between slabs** spaces them apart: the piece reads as line art and uses about half the wood. With a gap, the slabs are held on rods through their bodies (see Line-art slabs, above); at 0 they touch and are glued.
+- **Hidden strip at the back** (Slices step) is reserved for the back rods and the numbers. Hollowing never eats it.
+- **Rod hole** is what gets routed: 9/32 in suits 1/4 in rod, 13/32 in suits 3/8 in rod.
 - **Backer plate** adds a silhouette plate for hanging hardware; the slabs' flat backs glue to it.
 
 ### From a photo
@@ -101,15 +117,15 @@ Depth and mask are autosaved to the browser (IndexedDB) as you work, so a tab th
 
 ### Previews
 
-Slices: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan, tap a part to select it; + / − / Fit buttons top right. The camera holds while you pull the stack apart or select parts. Sheets: drag to pan, pinch or scroll to zoom, + / − / Fit over the drawing. Changing a setting keeps the last result on screen, marked out of date, until you regenerate.
+Slices: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan, tap a part to select it; + / − / Fit buttons top right. **Wood**, **White** and **Black** show the piece as raw sheet or painted, with every cut edge drawn as a fine line. Slabs standing apart open as they will hang, seen from one side with their rods, spacers and nuts; touching slabs and layers open pulled apart a little. The camera holds while you pull the stack apart or select parts. Sheets: drag to pan, pinch or scroll to zoom, + / − / Fit over the drawing. Changing a setting keeps the last result on screen, marked out of date, until you regenerate.
 
 ### Keeping only what shows
 
 Hollowing removes the inside of each layer wherever both neighbours also cover it, less a glue margin and a wall. Steps that show on the finished piece stay solid. Voids narrower than the minimum feature are left solid. Small parts are nested inside the voids of bigger parts.
 
-### Rods (slabs)
+### Rods for slabs that touch
 
-The app picks up to two rod columns that fit the most slabs. A rod hole is only placed where the slab above covers it, so no hole shows on a visible step. A slab that takes one rod is still fully located by the rod plus its flat back edge against a straight board. Slabs that fit no rod (the few at the very top and bottom) are listed for glue-up by eye. The checklist on the Sheets step and `assembly.txt` in the ZIP give each rod's position, span and cut length.
+Touching slabs are glued, so their rods only line them up. The app picks up to two rod columns that fit the most slabs. A rod hole is only placed where the slab above covers it, so no hole shows on a visible step. A slab that takes one rod is still fully located by the rod plus its flat back edge against a straight board. Slabs that fit no rod (the few at the very top and bottom) are listed for glue-up by eye. The checklist on the Sheets step and `assembly.txt` in the ZIP give each rod's position, span and cut length.
 
 ### Hidden pins (terraced)
 
@@ -117,7 +133,7 @@ Pin holes go through two layers, so a hole only ends on a hidden face if the lay
 
 ### Numbers
 
-Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an up arrow, drawn as single-stroke polylines for a V-bit. In wall art the label is only placed where the next piece hides it; a piece with no hidden spot is left blank and listed in the warnings. The sheet map CSV identifies every part either way.
+Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an up arrow, drawn as single-stroke polylines for a V-bit. In wall art the label is only placed where the next piece hides it; a piece with no hidden spot is left blank and listed in the warnings. Slabs standing apart show only their edges from the front, so a number that does not fit the strip along the back edge goes on the face of the slab. The sheet map CSV identifies every part either way.
 
 ## Included in this build
 
@@ -130,10 +146,11 @@ Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an
 - **Model from a photo:** pluggable `ImageTo3DProvider` interface with a Meshy implementation, under the Model step. The API key stays in browser `localStorage`.
 - **Slicing:** statue slices along X, Y, or Z; terraced slices parallel to the wall with a back-plane cut and silhouette base; slab slices clipped to a flat back, horizontal or vertical, touching or gapped.
 - **Hollowing:** wall inset, solid caps, neighbour overlap clamping, back-zone protection, minimum-feature filter.
-- **Registration:** dowels with bosses (statue), hidden pins (terraced), shared rods with spacer counts (slabs).
+- **Spaced slabs on rods:** rods placed through the body of the slabs by reach, kept back from the visible edges, with spacers, nuts and cut lengths counted; a rod map; pieces no rod can hold left out; sealed hollows in a model cut solid.
+- **Registration:** dowels with bosses (statue), hidden pins (terraced), two shared rods (touching slabs).
 - **Etching:** single-stroke labels and arrows placed in hidden zones.
 - **Nesting:** skyline packer on real part outlines (0/90/180/270°) so triangular slabs interlock, first-fit across open sheets, small parts packed inside the voids of larger parts. Long parts are also tried all lying one way, and the layout on fewer sheets is kept. Sheet presets for the 48 × 48 AltMill bed, a full 48 × 96 sheet, and a 24 × 48 half sheet, with the number of 4 × 8 stock sheets reported.
-- **Export:** one AC1015 DXF and one inch-scaled SVG per sheet, ZIP bundle with sheet map CSV, assembly notes, and a `.stackcarve.json` project file.
+- **Export:** one AC1015 DXF and one inch-scaled SVG per sheet, ZIP bundle with sheet map CSV, assembly notes, the rod map for spaced slabs, and a `.stackcarve.json` project file.
 - **DXF layers:** `OUTER_CUT`, `INNER_CUT`, `DOWEL`, `ETCH`, `SHEET`.
 
 ## Shop notes
@@ -236,7 +253,7 @@ src/
   design/       ChatGPT prompt, sheet splitting, carve scores, picture tray and its storage
   plan/         front field, estimates, notes, compare rows, style and angled previews
   engine/       hollowing, dowels, rods and wall-art geometry, etching, nesting, pipeline
-  export/       DXF, SVG, ZIP, project JSON
+  export/       DXF, SVG, ZIP, checklist, rod map, project JSON
   geometry/     polygon utilities and clipping adapter
   mesh/         loaders, repair, sectioning, measurement
   providers/    image-to-3D adapter and Meshy provider

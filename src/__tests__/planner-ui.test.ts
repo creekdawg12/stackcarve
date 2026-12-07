@@ -122,13 +122,19 @@ describe('plan wording', () => {
   it('writes ranges, sizes, weights and hardware the way they are read on the sheet', () => {
     expect(rangeText({ low: 1, likely: 1, high: 1 })).toBe('1');
     expect(rangeText({ low: 2, likely: 2, high: 3 })).toBe('2 to 3');
-    expect(sizeText(plan)).toMatch(/^\d+(\.\d)? × \d+(\.\d)? × 3 in$/);
+    expect(sizeText(plan)).toMatch(/^\d+(\.\d)? × \d+(\.\d)? × 10 in$/);
     expect(weightText(0.4)).toBe('under 1 lb');
     expect(weightText(8.64)).toBe('8.6 lb');
     expect(weightText(31.6)).toBe('32 lb');
     const rods = hardwareText(plan);
     expect(rods.label).toBe('Rods');
-    expect(rods.detail).toMatch(/13\/32 in holes, \d+ spacers 1\/4 in long/);
+    // Slabs standing apart take several rods of different lengths: how many, and how much rod to buy.
+    expect(rods.value).toMatch(/^\d+, \d+(\.\d)? ft in all$/);
+    expect(rods.detail).toMatch(/^longest \d+(\.\d)? in, 9\/32 in holes, \d+ spacers 3\/8 in long$/);
+    // Touching slabs are lined up on two hidden rods of one length, with no spacers.
+    const pair = hardwareText(estimatePlan(applyStyle(START_SETTINGS, 'stack'), sampleField()));
+    expect(pair.value).toMatch(/^2 × \d+(\.\d)? in$/);
+    expect(pair.detail).toBe('9/32 in holes');
     const pins = hardwareText(estimatePlan(applyStyle(START_SETTINGS, 'plaque'), sampleField()));
     expect(pins.label).toBe('Pins');
     expect(pins.value).toMatch(/^\d+ × 0\.5 in$/);
@@ -141,17 +147,18 @@ describe('style preview', () => {
   const alpha = (p: { rgba: Uint8ClampedArray; width: number; height: number }, x: number, y: number) => p.rgba[(y * p.width + x) * 4 + 3];
 
   it('draws gapped slabs as strips with the wall showing between them when there is no backer', () => {
-    const s: ProjectSettings = { ...START_SETTINGS, wallArt: { ...START_SETTINGS.wallArt, backerPlate: false } };
-    const p = renderFrontPreview(s, field)!;
+    // A new project has no board behind its slabs.
+    expect(START_SETTINGS.wallArt.backerPlate).toBe(false);
+    const p = renderFrontPreview(START_SETTINGS, field)!;
     expect(p.widthIn).toBeCloseTo(20, 0);
     const y = Math.round(p.height / 2);
     let runs = 0, inside = false;
     for (let x = 0; x < p.width; x++) { const on = alpha(p, x, y) > 0; if (on && !inside) runs++; inside = on; }
-    // About 40 slabs cross the middle of a 20 in piece at 1/2 in pitch.
-    expect(runs).toBeGreaterThanOrEqual(36);
-    expect(runs).toBeLessThanOrEqual(42);
+    // About 32 slabs cross the middle of a 20 in piece at 5/8 in pitch.
+    expect(runs).toBeGreaterThanOrEqual(29);
+    expect(runs).toBeLessThanOrEqual(34);
     // With a backer plate the gaps are filled with its shadowed face instead.
-    const backed = renderFrontPreview(START_SETTINGS, field)!;
+    const backed = renderFrontPreview({ ...START_SETTINGS, wallArt: { ...START_SETTINGS.wallArt, backerPlate: true } }, field)!;
     let solid = 0, total = 0;
     for (let x = Math.round(backed.width * 0.3); x < backed.width * 0.7; x++) { total++; if (alpha(backed, x, y) > 0) solid++; }
     expect(solid).toBe(total);
