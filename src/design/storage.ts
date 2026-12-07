@@ -95,9 +95,13 @@ export interface DesignPrefs {
   sentAt: number;
   /** Slab previews: seen from an angle (the default) or dead on. */
   angled: boolean;
+  /** The idea the 3D model prompt was last handed over for, so the Model step can show what comes next. */
+  modelSentFor: string;
+  /** When that was, so a reload soon after goes back to the Model step. */
+  modelSentAt: number;
 }
 
-export const DEFAULT_PREFS: DesignPrefs = { idea: '', takes: 'four', templates: {}, sentFor: '', sentAt: 0, angled: true };
+export const DEFAULT_PREFS: DesignPrefs = { idea: '', takes: 'four', templates: {}, sentFor: '', sentAt: 0, angled: true, modelSentFor: '', modelSentAt: 0 };
 
 export function readPrefs(): DesignPrefs {
   try {
@@ -110,7 +114,9 @@ export function readPrefs(): DesignPrefs {
       templates: { four: typeof data.templates?.four === 'string' ? data.templates.four : undefined, one: typeof data.templates?.one === 'string' ? data.templates.one : undefined },
       sentFor: typeof data.sentFor === 'string' ? data.sentFor : '',
       sentAt: typeof data.sentAt === 'number' && Number.isFinite(data.sentAt) ? data.sentAt : 0,
-      angled: data.angled !== false
+      angled: data.angled !== false,
+      modelSentFor: typeof data.modelSentFor === 'string' ? data.modelSentFor : '',
+      modelSentAt: typeof data.modelSentAt === 'number' && Number.isFinite(data.modelSentAt) ? data.modelSentAt : 0
     };
   } catch { return DEFAULT_PREFS; }
 }

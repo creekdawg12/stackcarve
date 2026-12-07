@@ -6,6 +6,7 @@ import { dataUrlToFile } from '../utils/files';
 import { copyText, imagesFrom, readClipboardImages } from '../utils/clipboard';
 import type { ReliefBase } from '../types';
 import { buildPrompt, chatGptLink, cleanIdea, DEFAULT_TEMPLATES, type Takes } from './prompt';
+import { buildModelPrompt, type ModelUse } from './modelPrompt';
 import { intake, newId, quarter as cutQuarters } from './intake';
 import { SUBJECT_WAVE_HEIGHT, topPick } from './judge';
 import { clearTray, readPrefs, readTray, rememberOnDesign, wasOnDesign, writePrefs, writeTray, type DesignPrefs } from './storage';
@@ -39,6 +40,9 @@ interface DesignValue {
   copyPrompt: () => void;
   angled: boolean;
   setAngled: (angled: boolean) => void;
+
+  /** The same idea on its way to a 3D model: a picture from ChatGPT, made to be turned into a mesh by an image-to-3D site. */
+  model: ModelHandOff;
 
   pictures: Picture[];
   /** The picture the slicer is working from, if it is one of the tray's. */
@@ -82,6 +86,21 @@ interface DesignValue {
   stopUsing: () => void;
 }
 
+/** The Model step's way in when there is no model file yet. */
+export interface ModelHandOff {
+  /** What the model is for, which changes what the picture has to show. */
+  use: ModelUse;
+  /** The finished prompt, idea filled in. */
+  prompt: string;
+  /** A ChatGPT address that opens with that prompt in the box. */
+  link: string;
+  /** True once the prompt for the idea as it stands has been handed over. */
+  sent: boolean;
+  /** Copy the prompt and note that it went out. The caller opens the link. */
+  handOff: () => void;
+  copyPrompt: () => void;
+}
+
 /** A picture with its depth and cutout already made, before it has a place in the tray. */
 export type ReadyPicture = Pick<Picture, 'name' | 'dataUrl' | 'mimeType' | 'width' | 'height' | 'depth' | 'mask' | 'maskFrom'>;
 
@@ -95,7 +114,7 @@ const RESUME_WINDOW_MS = 60 * 60 * 1000;
 const ANSWER_WINDOW_MS = 3 * 60 * 60 * 1000;
 
 export function DesignProvider({ children }: { children: React.ReactNode }) {
-  const { settings, sourceAsset, reliefBase, mask, step, dispatch } = useStore();
+  const { settings, sourceAsset, reliefBase, mask, mesh, step, dispatch } = useStore();
   const [prefs, setPrefs] = useState<DesignPrefs>(readPrefs);
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -113,6 +132,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
   const prefsRef = useRef(prefs); prefsRef.current = prefs;
   const stepRef = useRef(step); stepRef.current = step;
   const hasPhotoRef = useRef(false); hasPhotoRef.current = !!reliefBase && sourceAsset?.kind === 'image';
+  const hasMeshRef = useRef(false); hasMeshRef.current = !!mesh;
   const judging = useRef(false);
 
   const selectedRef = useRef(selectedId); selectedRef.current = selectedId;
@@ -144,6 +164,25 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
   const copyPrompt = useCallback(() => {
     void copyText(prompt).then(ok => say(ok ? 'Prompt copied.' : 'Could not copy. Select the prompt text and copy it by hand.'));
   }, [prompt, say]);
+
+  // The Model step's way in when there is no model file: the same idea, drawn to be turned into a mesh.
+  const modelUse: ModelUse = settings.inputMode !== 'relief' && settings.buildMode === 'statue' ? 'statue' : 'wall';
+  const modelPrompt = useMemo(() => buildModelPrompt(prefs.idea, modelUse), [prefs.idea, modelUse]);
+  const modelLink = useMemo(() => chatGptLink(modelPrompt), [modelPrompt]);
+  const modelSent = !!idea && prefs.modelSentFor === idea;
+
+  const handOffModel = useCallback(() => {
+    void copyText(modelPrompt);
+    patchPrefs({ modelSentFor: idea, modelSentAt: Date.now() });
+    say('Prompt copied. In ChatGPT, send it (paste it if the box is empty) and save the picture it makes. Step 2 turns that picture into a 3D file.');
+  }, [idea, modelPrompt, patchPrefs, say]);
+
+  const copyModelPrompt = useCallback(() => {
+    void copyText(modelPrompt).then(ok => say(ok ? 'Prompt copied.' : 'Could not copy. Select the prompt text and copy it by hand.'));
+  }, [modelPrompt, say]);
+
+  const model = useMemo<ModelHandOff>(() => ({ use: modelUse, prompt: modelPrompt, link: modelLink, sent: modelSent, handOff: handOffModel, copyPrompt: copyModelPrompt }),
+    [modelUse, modelPrompt, modelLink, modelSent, handOffModel, copyModelPrompt]);
 
   /** Make a tray picture the photo the slicer works from, carrying its depth and cutout across. */
   const activate = useCallback(async (p: Picture, nextView?: DesignView) => {
@@ -409,7 +448,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
 
   const clear = useCallback((everything = false) => {
     setPictures([]); setActiveId(null); setSelectedId(null); setView('pictures'); setLastSheet(null);
-    if (everything) setPrefs(p => ({ ...p, idea: '', sentFor: '', sentAt: 0 }));
+    if (everything) setPrefs(p => ({ ...p, idea: '', sentFor: '', sentAt: 0, modelSentFor: '', modelSentAt: 0 }));
     void clearTray();
   }, []);
 
@@ -420,13 +459,21 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     void readTray().then(saved => {
       if (cancelled) return;
       setLoaded(true);
+      // Half way from an idea to a 3D file: a reload while away at ChatGPT or a 3D site comes back to the Model step.
+      const asked = prefsRef.current;
+      const awaitingModel = resume && !!asked.modelSentFor && Date.now() - asked.modelSentAt < RESUME_WINDOW_MS
+        && settingsRef.current.inputMode !== 'relief' && !hasMeshRef.current && stepRef.current === 'plan';
+      if (awaitingModel) {
+        dispatch({ type: 'step', value: 'source' });
+        dispatch({ type: 'busy', label: null, status: 'Your idea is still here. Bring the 3D file when it is ready.' });
+      }
       if (!saved?.pictures.length) return;
       setPictures(now => {
         const have = new Set(now.map(p => p.dataUrl));
         return [...saved.pictures.filter(p => !have.has(p.dataUrl)), ...now];
       });
       setSelectedId(s => s ?? saved.selectedId ?? saved.pictures[0].id);
-      if (resume && Date.now() - saved.savedAt < RESUME_WINDOW_MS && stepRef.current === 'plan' && !hasPhotoRef.current) {
+      if (!awaitingModel && resume && Date.now() - saved.savedAt < RESUME_WINDOW_MS && stepRef.current === 'plan' && !hasPhotoRef.current) {
         dispatch({ type: 'step', value: 'source' });
         dispatch({ type: 'busy', label: null, status: `Your ${plural(saved.pictures.length, 'picture')} from earlier ${saved.pictures.length === 1 ? 'is' : 'are'} still here.` });
       }
@@ -525,10 +572,11 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     setTemplate: text => setPrefs(p => ({ ...p, templates: { ...p.templates, [p.takes]: text == null || text === DEFAULT_TEMPLATES[p.takes] ? undefined : text } })),
     prompt, link, sent, handOff, openChatGpt, copyPrompt,
     angled: prefs.angled, setAngled: v => patchPrefs({ angled: v }),
+    model,
     pictures, activeId, selectedId, select: setSelectedId, view, setView, waiting,
     addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say,
     scan, openScan, closeScan, addReady, stopUsing
-  }), [prefs, patchPrefs, template, prompt, link, sent, handOff, openChatGpt, copyPrompt, pictures, activeId, selectedId, view, waiting, addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say,
+  }), [prefs, patchPrefs, template, prompt, link, sent, handOff, openChatGpt, copyPrompt, model, pictures, activeId, selectedId, view, waiting, addImages, paste, judge, use, useTopPick, remove, flipDepth, removeOthers, forget, quarter, oddSplit, quarterLastSheet, clear, say,
     scan, openScan, closeScan, addReady, stopUsing]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -246,7 +246,8 @@ ol, ul { padding: 0; list-style: none; }
 .fold-summary { flex: 1; min-width: 0; text-align: right; font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chevron { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--text-3); transition: transform .15s; }
 .fold-summary + .chevron { margin-left: 0; }
-.fold.open .chevron { transform: rotate(180deg); }
+/* Its own head only: a closed fold inside an open one keeps its arrow pointing down. */
+.fold.open > .fold-head .chevron { transform: rotate(180deg); }
 .fold-body { padding: 0 0 14px; }
 .fold .fold { margin-top: 6px; }
 
@@ -476,6 +477,27 @@ a.btn { text-decoration: none; }
 .idea-inline { flex: none; padding: 12px 14px 6px; background: var(--bench-2); border-bottom: 1px solid var(--line); }
 .idea-inline h2 { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
 .idea-inline > .fold { border-top: 0; }
+
+/* A model from a description: the numbered way from an idea to a 3D file. */
+.path { display: grid; gap: 10px; margin: 2px 0; }
+.path > li { min-width: 0; padding: 12px 12px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); }
+.path > li.done { border-color: #2f5f47; }
+.path h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
+.path > li.done h3 { color: var(--good); }
+.path-no { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--bench-3); color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.path > li.done .path-no { background: #2f5f47; color: var(--text); }
+.path .chips { margin: 0 0 8px; }
+.path .hint { margin: 8px 0 6px; }
+.path h3 + .hint { margin-top: 0; }
+.path .btn.wide { margin-top: 0; }
+.path .fold { margin-top: 2px; }
+.path .fold-body { padding-bottom: 6px; }
+.makers { display: flex; flex-wrap: wrap; gap: 8px; }
+.makers .btn { flex: 1 1 0; min-width: max-content; }
+/* On a phone the Model step has no panel on show: the model's own card sits above the way to make one. */
+.model-empty { flex: none; padding: 22px 16px 18px; }
+.model-idea { padding-bottom: 16px; border-top: 1px solid var(--line); border-bottom: 0; }
+
 .in-use { margin: -4px 0 8px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .carve-card {
   width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;

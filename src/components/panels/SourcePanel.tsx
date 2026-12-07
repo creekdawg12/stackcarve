@@ -7,6 +7,7 @@ import { useDesign } from '../../design/DesignContext';
 import { useJudgement } from '../../design/useJudgement';
 import { FAIR, GOOD, VERDICT_LABEL } from '../../design/score';
 import { IdeaBlock } from '../DesignStage';
+import { ModelIdeaBlock } from '../ModelIdea';
 import { NumberField } from '../NumberField';
 import { Disclosure, Row, Segmented, useNarrow } from '../ui';
 
@@ -131,6 +132,8 @@ function ModelSource() {
   const setAi = (patch: Partial<typeof settings.ai>) => patchSettings({ ai: { ...settings.ai, ...patch } });
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('stackcarve.meshy.apiKey') ?? '');
   const [aiImage, setAiImage] = useState<File | null>(null);
+  const narrow = useNarrow();
+  const design = useDesign();
 
   return <div className="step-panel">
     <section className="group">
@@ -141,6 +144,12 @@ function ModelSource() {
       </label>
       {!mesh && <button type="button" className="link" onClick={loadSample}>No model handy? Try the sample head</button>}
     </section>
+
+    {/* No model file yet: the way from a description to one. A phone shows it on the stage instead. */}
+    {!mesh && !narrow && <section className="group">
+      <h2>Make one from a description</h2>
+      <ModelIdeaBlock/>
+    </section>}
 
     {mesh && <section className="group">
       <h2>Which way is up?</h2>
@@ -164,11 +173,15 @@ function ModelSource() {
       {mode === 'terraced' && <label className="toggle"><input type="checkbox" checked={settings.wallArt.basePlate} onChange={e => setWall({ basePlate: e.target.checked })}/><span>Back layer is the full outline, so it hangs as one plaque</span></label>}
     </Disclosure>}
 
+    {mesh && <Disclosure title="Make one from a description" summary={design.idea.trim() || 'ChatGPT, then an image-to-3D site'}>
+      <ModelIdeaBlock/>
+    </Disclosure>}
+
     <Disclosure title="Make a model from a photo" summary="needs a Meshy key">
-      <p className="hint">Meshy turns one photo of a statue into a 3D model. It is a paid service; your key stays in this browser.</p>
+      <p className="hint">Meshy turns one picture into a 3D model without leaving the app. It needs an API key from a paid Meshy plan, and the key stays in this browser.</p>
       <label className="drop small">
         <input type="file" hidden accept="image/png,image/jpeg" onChange={e => setAiImage(e.target.files?.[0] ?? null)}/>
-        <b>Choose a photo of the statue</b>
+        <b>Choose the picture</b>
         <span>{aiImage?.name ?? (sourceAsset?.kind === 'image' ? sourceAsset.name : 'PNG or JPEG')}</span>
       </label>
       <Row label="Meshy API key"><input type="password" aria-label="Meshy API key" value={apiKey} placeholder="Kept in this browser" onChange={e => setApiKey(e.target.value)}/></Row>
