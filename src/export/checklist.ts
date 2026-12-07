@@ -1,5 +1,6 @@
 import type { PipelineResult, ProjectSettings } from '../types';
 import { actualPlan } from '../plan/plan';
+import { fastenersText, hangingRod, hasThroughRods, rodStock, rodTotals } from './rodmap';
 
 export interface ChecklistItem {
   /** Short group heading. */
@@ -42,6 +43,25 @@ export function buildChecklist(result: PipelineResult, settings: ProjectSettings
     items.push({ group: 'Assembly', text: result.slabDirection === 'vertical'
       ? `Tap in fin 1 at the viewer's left and work across to fin ${slices.length}, tabs into slots. Use a mallet and a scrap block, and glue the tabs if the fit is not tight.`
       : `Tap in fin 1 at the bottom and work up to fin ${slices.length}, tabs into slots. Use a mallet and a scrap block, and glue the tabs if the fit is not tight.` });
+  } else if (hasThroughRods(result)) {
+    // Slabs standing apart: rods through the slabs, a spacer in every gap, nuts on the ends.
+    const totals = rodTotals(result);
+    const backer = backers > 0;
+    const vertical = result.slabDirection === 'vertical';
+    items.push({ group: 'Hardware', text: `${totals.count} rods from ${rodStock(settings.wallArt.rodHoleDiameter)}, ${(totals.totalLength / 12).toFixed(1)} ft in all, cut to the lengths below. For the rod ends: ${fastenersText(totals)}. Holes are drawn Ø${settings.wallArt.rodHoleDiameter.toFixed(3)} in.` });
+    items.push({ group: 'Hardware', text: `${totals.spacers} spacers, each ${gap.toFixed(3)} in long with a bore that slides over the rod. Print them or cut them from tube. Make one first and check the gap it gives before making the rest.` });
+    for (const r of result.rods) {
+      items.push({ group: 'Rods', text: `Rod ${r.columnId}${r.role === 'back' ? ', back edge' : ''}: cut ${r.length.toFixed(2)} in, through slabs ${r.fromLayer + 1} to ${r.toLayer + 1}, ${r.spacerCount} spacers.` });
+    }
+    const loose = result.warnings.find(w => w.id === 'rod-loose');
+    if (loose) items.push({ group: 'Rods', text: loose.message });
+    items.push({ group: 'Assembly', text: `Build it lying down with slab 1 (${vertical ? "the viewer's left" : 'the bottom'}) on the bench. Stand each rod that starts at slab 1 in its hole, with a washer and a nut under the slab. Then work up to slab ${slices.length}: a spacer on every rod, then the next slab. A rod that starts further in goes in when you reach its first slab. The rod map in the download shows which rod is which.` });
+    items.push({ group: 'Assembly', text: `Close each rod that ends in the open with a washer and a nut, and tighten them a little at a time, working round, until every spacer is pinched and nothing rattles.${totals.thinNuts ? ' A rod that ends inside the stack takes a thin nut, which fits in the gap.' : ''}${totals.glued ? ` ${totals.glued} rod end${totals.glued === 1 ? '' : 's'} inside the stack ${totals.glued === 1 ? 'has' : 'have'} no room for a nut: put a drop of epoxy in the hole of the last slab and leave the rod flush with its face.` : ''}` });
+    const hanger = hangingRod(result);
+    const weight = Math.max(1, Math.round(actualPlan(result, settings).weightLb));
+    if (backer) items.push({ group: 'Assembly', text: `Glue the flat back edges of the slabs to the backer plate (BK) and hang the piece by the backer.` });
+    else if (hanger) items.push({ group: 'Assembly', text: `To hang it: two screw hooks in the wall under rod ${hanger.columnId}, the upper rod along the back edge, each in a gap between slabs. Fix them into studs, or use anchors rated for well over the ${weight} lb the piece weighs. For a heavy piece, add the backer plate and hang it on a French cleat.` });
+    else items.push({ group: 'Assembly', text: `These slabs have no level rod along the back to hang by. Add the backer plate (Slices step, Rods and spacers) and hang the piece by that.` });
   } else if (result.buildMode === 'slabs') {
     for (const r of result.rods) {
       items.push({ group: 'Rods', text: `Rod ${r.columnId}: cut ${r.length.toFixed(2)} in long, hole Ø${r.holeDiameter.toFixed(3)} in, runs through slabs ${r.fromLayer + 1} to ${r.toLayer + 1}${r.spacerCount ? `, ${r.spacerCount} spacers × ${r.spacerLength.toFixed(3)} in` : ''}.` });
@@ -65,7 +85,9 @@ export function buildChecklist(result: PipelineResult, settings: ProjectSettings
 
   const omitted = result.warnings.filter(w => /Etched label omitted/.test(w.message));
   if (omitted.length) items.push({ group: 'Labels', text: `Some parts have no etched number (${omitted.map(w => w.message.match(/\((\d+) parts?/)?.[1] ?? '1').join(' + ')}). Mark them from the sheet map CSV as they come off the machine.` });
-  else items.push({ group: 'Labels', text: 'Every part carries an etched number and up arrow on a hidden face.' });
+  else items.push({ group: 'Labels', text: hasThroughRods(result)
+    ? 'Every slab carries an etched number and up arrow: in the strip along the back edge where it fits, otherwise on the face, which only shows from the side.'
+    : 'Every part carries an etched number and up arrow on a hidden face.' });
 
   const errors = result.warnings.filter(w => w.severity === 'error');
   for (const e of errors) items.push({ group: 'Fix first', text: e.message });

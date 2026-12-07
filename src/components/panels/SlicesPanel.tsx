@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useStore } from '../../store';
+import { hasThroughRods, rodMapSvg, rodTotals } from '../../export/rodmap';
 import { usePlan } from '../../plan/PlanContext';
 import { effectiveMode, fraction } from '../../plan/plan';
 import { hardwareText, piecesText, sizeText, weightText } from '../../plan/format';
@@ -35,6 +36,18 @@ export function Checks() {
   </div>;
 }
 
+/** Where each rod goes, drawn from the generated slabs. The same drawing goes into the download. */
+function RodMap() {
+  const { result, stale, projectName } = useStore();
+  const svg = useMemo(() => result && !stale && hasThroughRods(result) ? rodMapSvg(result, `${projectName || 'Piece'}: rod map`) : '', [result, stale, projectName]);
+  if (!result || !svg) return null;
+  const totals = rodTotals(result);
+  return <Disclosure title="Rod map" summary={`${totals.count} rods, ${(totals.totalLength / 12).toFixed(1)} ft`}>
+    <img className="rod-map" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt={`Side view of the slabs with the ${totals.count} rods marked and a cut list`}/>
+    <p className="hint">Each rod runs through the slabs listed for it, with a spacer in every gap and a nut on each end. The map is in the download as an SVG to print.</p>
+  </Disclosure>;
+}
+
 /** After generating: what came out, what to check, and the settings that shape the inside of the parts. */
 export function SlicesPanel() {
   const { settings, patchSettings, result, stale, dispatch } = useStore();
@@ -45,6 +58,8 @@ export function SlicesPanel() {
   const setWall = (patch: Partial<typeof settings.wallArt>) => patchSettings({ wallArt: { ...settings.wallArt, ...patch } });
   const hardware = hardwareText(plan);
   const actual = plan.basis === 'actual';
+  // Slabs with gaps between them are held by rods through their bodies, not by glue.
+  const spaced = mode === 'slabs' && settings.wallArt.mount !== 'slots' && settings.wallArt.slabGap > 0;
 
   return <div className="step-panel">
     <section className="group">
@@ -59,6 +74,8 @@ export function SlicesPanel() {
         : <p className="hint">Generate to see the piece in 3D. Drag to turn it, pinch to zoom, tap a part to select it.</p>}
       <Checks/>
     </section>
+
+    <RodMap/>
 
     <Disclosure title="Hollowing" summary={settings.hollowEnabled ? `on, ${settings.wallThickness} in walls` : 'off'}>
       <label className="toggle"><input type="checkbox" checked={settings.hollowEnabled} onChange={e => patchSettings({ hollowEnabled: e.target.checked })}/><span>Cut away the wood nobody will see</span></label>
@@ -78,8 +95,10 @@ export function SlicesPanel() {
         <p className="hint">Slots are drawn longer than the tabs by two bit widths, so the bit's round corners clear. Cut one slot and one tab from scrap first and adjust the clearance until a tab goes in with a light tap.</p>
       </Disclosure>
       : mode === 'slabs'
-      ? <Disclosure title="Rods and back strip" summary={`${fraction(settings.wallArt.rodHoleDiameter)} in holes${settings.wallArt.backerPlate ? ', backer plate' : ''}`}>
-        <NumberField label="Rod hole" hint="drill size for your rod" value={settings.wallArt.rodHoleDiameter} min={0.05} step={0.001} onChange={n => setWall({ rodHoleDiameter: n })}/>
+      ? <Disclosure title={spaced ? 'Rods and spacers' : 'Rods and back strip'} summary={`${fraction(settings.wallArt.rodHoleDiameter)} in holes${settings.wallArt.backerPlate ? ', backer plate' : ''}`}>
+        {spaced && <p className="hint">Slabs that stand apart hang on their rods alone, so the rods run through the slabs: two along the back edge, the rest spread so no edge is far from one. A spacer in every gap sets the spacing and nuts on the ends clamp the stack.</p>}
+        <NumberField label="Rod hole" hint={spaced ? '9/32 suits 1/4 in rod' : 'drill size for your rod'} value={settings.wallArt.rodHoleDiameter} min={0.05} step={0.001} onChange={n => setWall({ rodHoleDiameter: n })}/>
+        {spaced && <NumberField label="Furthest from a rod" hint="smaller adds rods" value={settings.wallArt.rodReach} min={1.5} max={12} step={0.5} onChange={n => setWall({ rodReach: Math.max(1.5, Math.min(12, n)) })}/>}
         <NumberField label="Hidden strip at the back" hint="holds the rods and numbers" value={settings.wallArt.backZoneDepth} min={0.2} onChange={n => setWall({ backZoneDepth: n })}/>
         {photo && <NumberField label="Depth at the edges" hint="thinnest the piece gets" value={settings.relief.baseDepth} min={0} onChange={n => dispatch({ type: 'relief', value: { baseDepth: n } })}/>}
         <NumberField label="Hole to edge" value={settings.dowelEdgeClearance} min={0} onChange={n => patchSettings({ dowelEdgeClearance: n })}/>
@@ -93,7 +112,9 @@ export function SlicesPanel() {
 
     <Disclosure title="Part numbers" summary={`${settings.textHeight} in tall`}>
       <NumberField label="Number height" value={settings.textHeight} min={0.1} onChange={n => patchSettings({ textHeight: n })}/>
-      {wallArt && <p className="hint">Numbers are etched only where the next piece covers them. A part with no hidden spot is left blank and listed above.</p>}
+      {wallArt && <p className="hint">{spaced
+        ? 'Numbers go in the strip along the back edge where they fit, and otherwise on the face of the slab, which only shows from the side.'
+        : 'Numbers are etched only where the next piece covers them. A part with no hidden spot is left blank and listed above.'}</p>}
     </Disclosure>
   </div>;
 }

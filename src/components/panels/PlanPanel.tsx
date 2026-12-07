@@ -5,7 +5,7 @@ import { useActions } from '../../actions';
 import { usePlan } from '../../plan/PlanContext';
 import { effectiveMode } from '../../plan/plan';
 import { num } from '../../plan/format';
-import { styleOf } from '../../presets';
+import { DEPTH_CHOICES, depthFor, spacedDepth, styleOf } from '../../presets';
 import { MATERIALS, SHEET_PRESETS, THICKNESS_PRESETS } from '../../defaults';
 import type { MaterialId } from '../../types';
 import { NumberField } from '../NumberField';
@@ -18,7 +18,7 @@ const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 export function PlanPanel() {
   const { settings, patchSettings, reliefBase, dispatch } = useStore();
   const { setStyle, setSource } = useActions();
-  const { plan } = usePlan();
+  const { plan, field } = usePlan();
   const photo = settings.inputMode === 'relief';
   const mode = effectiveMode(settings);
   const style = styleOf(settings);
@@ -33,6 +33,15 @@ export function PlanPanel() {
   const finsUp = settings.wallArt.slabDirection === 'vertical';
   const pattern = wavePatternInfo(r.wavePattern);
   const look = lookOf(r);
+  // Quick depths for slabs. A photo's depth is set against the piece's width; a model's against its own depth.
+  const pieceWidth = plan.size.width > 0 && settings.wallArt.slabDirection === 'vertical' ? plan.size.width : r.finishedWidth;
+  const photoDepths = DEPTH_CHOICES.map(c => ({ ...c, depth: depthFor(pieceWidth, c.share) }));
+  const modelDepth = !photo && field.kind === 'mesh' && field.span.height > 0 ? field.maxBehind * (settings.targetHeight / field.span.height) * settings.wallArt.depthScale : 0;
+  const modelDepths = modelDepth > 0 ? [
+    { label: 'Front third', depth: Math.max(0.5, Math.round(modelDepth / 3 * 4) / 4) },
+    { label: 'Front half', depth: Math.max(0.5, Math.round(modelDepth / 2 * 4) / 4) },
+    { label: 'Whole model', depth: 0 }
+  ] : [];
 
   return <div className="step-panel">
     <section className="group">
@@ -50,14 +59,18 @@ export function PlanPanel() {
         ? <>
           <NumberField label="Panel width" hint={finsUp ? 'edge to edge of the backer' : 'the fins are this long'} value={r.finishedWidth} min={4} onChange={n => setRelief({ finishedWidth: n })}/>
           <NumberField label="Panel height" hint={finsUp ? 'the fins are this long' : 'edge to edge of the backer'} value={r.panelHeight} min={4} onChange={n => setRelief({ panelHeight: n })}/>
-          <NumberField label="Deepest fin" hint="off the backer" value={r.depth} min={0.5} onChange={n => setRelief({ depth: Math.max(n, r.baseDepth + 0.25) })}/>
+          <NumberField label="Deepest fin" hint="off the backer" value={r.depth} min={0.5} onChange={n => setRelief({ depth: Math.max(n, r.baseDepth + 0.25), depthAuto: false })}/>
           <NumberField label="Shallowest fin" hint="in the troughs" value={r.baseDepth} min={0.5} step={0.125} onChange={n => setRelief({ baseDepth: Math.min(Math.max(0.5, n), r.depth - 0.25) })}/>
         </>
         : photo
         ? <>
-          <NumberField label="Width" hint={settings.relief.sizeTo === 'frame' ? 'of the whole photo' : undefined} value={settings.relief.finishedWidth} min={1} onChange={n => setRelief({ finishedWidth: n })}/>
+          <NumberField label="Width" hint={settings.relief.sizeTo === 'frame' ? 'of the whole photo' : undefined} value={settings.relief.finishedWidth} min={1}
+            onChange={n => setRelief({ finishedWidth: n, ...(r.depthAuto && style === 'lineart' ? { depth: spacedDepth(n) } : {}) })}/>
           <Readout label="Height" hint={rough ? 'follows your photo' : 'follows the photo'} value={`${rough ? 'about ' : ''}${num(plan.size.height)} in`}/>
-          <NumberField label="Depth off the wall" value={settings.relief.depth} min={0.1} onChange={n => setRelief({ depth: n })}/>
+          <NumberField label="Depth off the wall" hint={r.depthAuto && style === 'lineart' ? 'half the width, until you set it' : undefined} value={settings.relief.depth} min={0.1} onChange={n => setRelief({ depth: n, depthAuto: false })}/>
+          {mode === 'slabs' && <div className="chips" role="group" aria-label="Depth off the wall">
+            {photoDepths.map(c => <button key={c.id} type="button" className={near(r.depth, c.depth) ? 'chip active' : 'chip'} aria-pressed={near(r.depth, c.depth)} title={`${num(c.depth, 2)} in`} onClick={() => setRelief({ depth: c.depth, depthAuto: false })}>{c.label}</button>)}
+          </div>}
           {settings.relief.sizeTo === 'frame' && <button type="button" className="link" onClick={() => setRelief({ sizeTo: 'subject' })}>Measure the cut-out subject instead of the whole photo</button>}
         </>
         : mode === 'statue'
@@ -68,6 +81,9 @@ export function PlanPanel() {
           : <>
             <NumberField label="Height of the model" value={settings.targetHeight} min={0.1} onChange={n => patchSettings({ targetHeight: n })}/>
             <NumberField label="Depth off the wall" hint="0 keeps the whole model" value={settings.wallArt.reliefDepth} min={0} onChange={n => setWall({ reliefDepth: n })}/>
+            {modelDepths.length > 0 && <div className="chips" role="group" aria-label="Depth off the wall">
+              {modelDepths.map(c => <button key={c.label} type="button" className={near(settings.wallArt.reliefDepth, c.depth) ? 'chip active' : 'chip'} aria-pressed={near(settings.wallArt.reliefDepth, c.depth)} title={c.depth ? `${num(c.depth, 2)} in` : 'Nothing cut off the back'} onClick={() => setWall({ reliefDepth: c.depth })}>{c.label}</button>)}
+            </div>}
             <Readout label="Finished piece" hint={rough ? 'follows your model' : undefined} value={`${rough ? 'about ' : ''}${num(plan.size.width)} × ${num(plan.size.height)} in`}/>
           </>}
     </section>

@@ -327,6 +327,14 @@ ol, ul { padding: 0; list-style: none; }
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: #171b1ecc; font-size: 13px; color: var(--text-2);
 }
 .explode input { width: 150px; accent-color: var(--amber); }
+.rod-map { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: var(--pad); margin: 2px 0 8px; }
+.finish { position: absolute; left: 12px; top: 60px; z-index: 4; display: flex; gap: 6px; }
+.finish button { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 11px 0 9px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: #171b1ecc; color: var(--text-2); font-size: 13px; font-weight: 500; }
+.finish button.active { border-color: var(--amber); color: var(--text); }
+.finish .swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #0006; }
+.finish .swatch.wood { background: var(--ply); }
+.finish .swatch.white { background: #eceae4; }
+.finish .swatch.black { background: #2c2d30; border-color: #fff5; }
 .view-buttons { position: absolute; right: 12px; top: 12px; z-index: 4; display: flex; gap: 6px; }
 .view-buttons button { min-width: 40px; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: #171b1ecc; color: var(--text); font-size: 16px; font-weight: 500; }
 .view-buttons button:hover { border-color: var(--amber); }

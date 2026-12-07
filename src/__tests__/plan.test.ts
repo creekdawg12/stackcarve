@@ -6,6 +6,7 @@ import { composeHeightmap, maskFromThreshold } from '../relief/heightmap';
 import { fieldFromHeightmap, fieldFromMesh, sampleField } from '../plan/field';
 import { actualPlan, compareRows, estimatePlan, fraction, planNotes } from '../plan/plan';
 import { START_SETTINGS, applyStyle, styleOf } from '../presets';
+import { mergeSettings } from '../export/project';
 import { bounds } from '../geometry/polygon';
 import type { MeshModel, ProjectSettings, ReliefBase } from '../types';
 
@@ -168,25 +169,34 @@ describe('planning before anything is loaded', () => {
     const plan = estimatePlan(START_SETTINGS, sampleField());
     expect(plan.basis).toBe('typical');
     expect(plan.mode).toBe('slabs');
-    // 20 in wide at 1/4 in stock and 1/4 in gaps is about 40 slabs.
-    expect(plan.pieces).toBeGreaterThanOrEqual(38);
-    expect(plan.pieces).toBeLessThanOrEqual(41);
-    expect(plan.size.width).toBeCloseTo(plan.pieces * 0.5 - 0.25, 6);
+    // 20 in wide at 1/4 in stock and 3/8 in gaps is about 32 slabs.
+    expect(START_SETTINGS.wallArt.slabGap).toBe(0.375);
+    expect(plan.pieces).toBeGreaterThanOrEqual(31);
+    expect(plan.pieces).toBeLessThanOrEqual(33);
+    expect(plan.size.width).toBeCloseTo(plan.pieces * 0.625 - 0.375, 6);
     expect(plan.size.height).toBeGreaterThan(20);
+    // It opens half as deep as it is wide: depth is what makes slabs standing apart read as a form.
+    expect(plan.size.depth).toBeCloseTo(10, 6);
+    expect(START_SETTINGS.relief.depthAuto).toBe(true);
     expect(plan.hardware.kind).toBe('rods');
     if (plan.hardware.kind === 'rods') {
-      expect(plan.hardware.count).toBe(2);
-      expect(plan.hardware.spacers).toBe(2 * (plan.pieces - 1));
+      // Rods through the body of the slabs as well as the two along the back, for slim threaded rod.
+      expect(plan.hardware.count).toBeGreaterThan(2);
+      expect(plan.hardware.spacers).toBeGreaterThan(2 * (plan.pieces - 1));
+      expect(plan.hardware.total).toBeGreaterThan(2 * plan.hardware.length);
+      expect(plan.hardware.hole).toBe(0.28125);
     }
-    expect(plan.extraParts).toBe(1);
-    expect(plan.stock.likely).toBe(1);
+    // No board behind the slabs unless asked for.
+    expect(plan.extraParts).toBe(0);
+    expect(plan.stock.likely).toBeLessThanOrEqual(2);
     expect(plan.weightLb).toBeGreaterThan(3);
-    expect(plan.weightLb).toBeLessThan(25);
+    expect(plan.weightLb).toBeLessThan(30);
     expect(plan.cost).toBeNull();
   });
 
   it('keeps size, depth and stock when switching between wall-art styles', () => {
-    const custom: ProjectSettings = { ...START_SETTINGS, materialThickness: 0.5, relief: { ...START_SETTINGS.relief, finishedWidth: 26, depth: 4 } };
+    // A depth somebody typed is theirs and travels from style to style.
+    const custom: ProjectSettings = { ...START_SETTINGS, materialThickness: 0.5, relief: { ...START_SETTINGS.relief, finishedWidth: 26, depth: 4, depthAuto: false } };
     const plaque = applyStyle(custom, 'plaque');
     expect(styleOf(plaque)).toBe('plaque');
     expect(plaque.materialThickness).toBe(0.5);
@@ -196,12 +206,30 @@ describe('planning before anything is loaded', () => {
     expect(styleOf(stack)).toBe('stack');
     expect(stack.wallArt.slabGap).toBe(0);
     const back = applyStyle(stack, 'lineart');
-    expect(back.wallArt.slabGap).toBe(0.25);
+    // Back to slabs standing apart: the gap opens to one and a half slabs.
+    expect(back.wallArt.slabGap).toBe(0.75);
+    expect(back.relief.depth).toBe(4);
     expect(back.hollowEnabled).toBe(false);
     // A statue is a different kind of piece and brings its own stock and height.
     const statue = applyStyle(custom, 'statue');
     expect(statue.inputMode).toBe('mesh');
     expect(statue.materialThickness).toBe(0.75);
+  });
+
+  it('lets a depth nobody typed follow the style: deep for slabs standing apart, a few layers for the rest', () => {
+    expect(START_SETTINGS.relief.depth).toBe(10);
+    const plaque = applyStyle(START_SETTINGS, 'plaque');
+    expect(plaque.relief.depth).toBe(3);
+    expect(plaque.relief.depthAuto).toBe(true);
+    expect(applyStyle(START_SETTINGS, 'stack').relief.depth).toBe(3);
+    expect(applyStyle(START_SETTINGS, 'wavewall').relief.depth).toBe(4);
+    // And back again, at whatever width the piece now has, up to a foot deep.
+    expect(applyStyle({ ...plaque, relief: { ...plaque.relief, finishedWidth: 14 } }, 'lineart').relief.depth).toBe(7);
+    expect(applyStyle({ ...plaque, relief: { ...plaque.relief, finishedWidth: 40 } }, 'lineart').relief.depth).toBe(12);
+    // A project saved before this keeps the depth it was saved with.
+    const old = mergeSettings({ inputMode: 'relief', buildMode: 'terraced', relief: { finishedWidth: 20, depth: 2.5 } } as unknown as Partial<ProjectSettings>);
+    expect(old.relief.depthAuto).toBe(false);
+    expect(applyStyle(old, 'lineart').relief.depth).toBe(2.5);
   });
 
   it('thinner stock means more pieces, more sheets and no less weight', () => {
@@ -218,7 +246,7 @@ describe('planning before anything is loaded', () => {
   it('wider gaps cut the slab count and the wood', () => {
     const rows = compareRows('gap', START_SETTINGS, sampleField());
     expect(rows[0].label).toBe('Touching');
-    expect(rows.find(r => r.selected)?.label).toBe('1/4 in gap');
+    expect(rows.find(r => r.selected)?.label).toBe('3/8 in gap');
     expect(rows[0].pieces).toBeGreaterThan(rows[2].pieces * 1.8);
     expect(rows[4].pieces).toBeLessThan(rows[2].pieces);
     expect(rows[2].weightLb).toBeLessThan(rows[0].weightLb);

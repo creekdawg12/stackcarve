@@ -47,6 +47,12 @@ export interface ReliefSettings {
   /** How far the closest point of the photo stands off the wall, in inches. */
   depth: number;
   /**
+   * True while the depth is the one the style opened with and nobody has typed another. Such a depth
+   * follows the style (slabs standing apart open deep, a plaque shallow) and, for those slabs, the
+   * width. Typing a depth, or picking one, turns this off and the depth then stays put.
+   */
+  depthAuto: boolean;
+  /**
    * What finishedWidth measures: the cut-out subject (what ends up on the wall) or the whole
    * photo frame (how projects were sized before the planner existed).
    */
@@ -116,6 +122,8 @@ export interface WallArtSettings {
   backZoneDepth: number;
   /** Slabs: drilled/routed hole size for the alignment rod. */
   rodHoleDiameter: number;
+  /** Slabs with gaps between them: no part of a slab may be further than this from a rod, in inches. */
+  rodReach: number;
   /** Slabs: add a silhouette backer plate for hanging hardware. */
   backerPlate: boolean;
   /** Slabs: stacked bottom to top (horizontal) or left to right (vertical). */
@@ -218,6 +226,8 @@ export interface Part2D {
   role?: 'slice' | 'backer';
 }
 
+export type RodEnd = 'nut' | 'thin' | 'glued';
+
 export interface RodInfo {
   columnId: string;
   x: number;
@@ -228,8 +238,19 @@ export interface RodInfo {
   /** Zero-based layer indices of the lowest and highest slab carrying this rod. */
   fromLayer: number;
   toLayer: number;
-  /** Suggested rod length in inches: slabs spanned at the stacking pitch. */
+  /** Length to cut the rod, in inches: the slabs it spans, plus thread for a nut at each end when it holds spaced slabs. */
   length: number;
+  /** Outer face of the first slab to outer face of the last, in inches. Equal to length when the rod carries no nuts. */
+  span?: number;
+  /** Spaced slabs: one of the two rods along the back edge, or one through the body of the slabs. */
+  role?: 'back' | 'body';
+  /**
+   * Spaced slabs: how each end of the rod is finished, first slab's end then last slab's.
+   *   nut   - in the open: a washer and a full nut
+   *   thin  - inside the stack, in the gap before the next slab: a thin (jam) nut
+   *   glued - inside the stack where the gap is too small for any nut: cut flush and glued into its last slab
+   */
+  ends?: [RodEnd, RodEnd];
   /** Spacer sleeves needed on this rod when slabs are gapped (one per gap spanned). */
   spacerCount: number;
   spacerLength: number;

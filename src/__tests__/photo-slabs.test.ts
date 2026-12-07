@@ -144,17 +144,25 @@ describe('slabs from a heightmap', () => {
       expect(result.pitch).toBeCloseTo(0.5, 9);
       const slabs = result.layers.flatMap(l => l.parts.filter(p => p.role === 'slice'));
       expect(slabs.length).toBeGreaterThan(10);
-      expect(result.rods.length).toBeGreaterThanOrEqual(1);
+      // Slabs with gaps between them hang on their rods: two along the back strip, more through the body.
+      expect(result.rods.length).toBeGreaterThanOrEqual(2);
+      expect(result.rods.filter(r => r.role === 'back').length).toBeLessThanOrEqual(2);
       for (const rod of result.rods) {
-        expect(rod.length).toBeCloseTo((rod.toLayer - rod.fromLayer) * 0.5 + 0.25, 6);
+        // Outer face to outer face of the slabs it spans, plus thread for a nut at each end.
+        expect(rod.span).toBeCloseTo((rod.toLayer - rod.fromLayer) * 0.5 + 0.25, 6);
+        expect(rod.length).toBeGreaterThanOrEqual(rod.span!);
+        expect(rod.length).toBeLessThanOrEqual(rod.span! + 1 + 1e-9);
         expect(rod.spacerCount).toBe(rod.toLayer - rod.fromLayer);
         expect(rod.spacerLength).toBeCloseTo(0.25, 9);
+        if (rod.role === 'back') expect(rod.offBack).toBeLessThanOrEqual(0.6 + 1e-6);
         for (const p of slabs) for (const d of p.dowels.filter(d => d.columnId === rod.columnId)) {
           expect(d.x).toBeCloseTo(rod.x, 6);
-          expect(d.y).toBeLessThanOrEqual(0.6 + 1e-6);
+          expect(d.y).toBeCloseTo(rod.y, 6);
           expect(d.y - d.diameter / 2).toBeGreaterThanOrEqual(-1e-6);
         }
       }
+      // Every slab is on a rod.
+      for (const p of slabs) expect(p.dowels.length, `slab ${p.label}`).toBeGreaterThanOrEqual(1);
       expect(result.stackExtent).toBeCloseTo(slabs.length ? result.layers.filter(l => l.parts.some(p => p.role === 'slice')).length * 0.5 - 0.25 : 0, 6);
       const backer = result.layers.flatMap(l => l.parts).find(p => p.role === 'backer');
       expect(backer).toBeDefined();

@@ -1,5 +1,5 @@
 import type { DowelHole, Part2D, Polyline, RodInfo, SliceLayer, WarningItem } from '../types';
-import { area, bounds, pointInPolygon } from '../geometry/polygon';
+import { area, bounds, centroid, pointInPolygon, pointInSolid } from '../geometry/polygon';
 import { differencePolygons, intersectPolygons, offsetPolygons, unionPolygons } from '../geometry/clipper';
 import { regionsFromLoops, type SectionRegion } from '../mesh/slice';
 
@@ -23,6 +23,70 @@ export function clipRegionsToBack(regions: SectionRegion[], backY: number): Sect
     out.push(...regionsFromLoops(loops));
   }
   return out;
+}
+
+/** A point that is certainly inside a closed outline: its centroid, or failing that the middle of a chord across it. */
+function interiorPoint(poly: Polyline) {
+  const c = centroid(poly);
+  if (pointInPolygon(c, poly)) return c;
+  const b = bounds(poly);
+  for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+    const y = b.minY + f * b.height;
+    const xs: number[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      if ((p.y > y) !== (q.y > y)) xs.push(p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y));
+    }
+    xs.sort((a, b2) => a - b2);
+    if (xs.length >= 2) return { x: (xs[0] + xs[1]) / 2, y };
+  }
+  return c;
+}
+
+/**
+ * Slabs cut from a 3D model: make solid again the voids that nobody could ever see. Scans and
+ * generated models often carry surfaces inside them (the inside of a mouth, an eyeball, a hollow
+ * shell), and a plane through one leaves a hole in the slab. Such a hole is followed from slab to
+ * slab; if the slabs beyond both ends of it are solid where it was, it is a pocket sealed inside
+ * the piece and is filled. A hole that comes out into the open (the loop of a handle, the space
+ * behind a pair of glasses) is a real opening and is kept. Pieces that sat loose inside a filled
+ * pocket go with it. Returns how many holes were filled.
+ */
+export function fillEnclosedVoids(sections: SectionRegion[][]): number {
+  const overlap = (a: Polyline, b: Polyline) => {
+    const pa = interiorPoint(a), pb = interiorPoint(b);
+    if (pointInPolygon(pa, b) || pointInPolygon(pb, a)) return true;
+    return intersectPolygons([a], [b]).reduce((s, p) => s + area(p), 0) > 0.05 * Math.min(area(a), area(b));
+  };
+  const closedOff = (i: number, hole: Polyline, dir: 1 | -1) => {
+    let current = hole;
+    for (let j = i + dir; ; j += dir) {
+      // A void that runs out of the end of the piece is open there.
+      if (j < 0 || j >= sections.length) return false;
+      let next: Polyline | null = null;
+      for (const region of sections[j]) { next = region.holes.find(h => overlap(h, current)) ?? null; if (next) break; }
+      if (next) { current = next; continue; }
+      // It stops here. Wood where it was means it is sealed; air means it opens to the outside.
+      const probe = interiorPoint(current);
+      return sections[j].some(region => pointInSolid(probe, region.outer, region.holes));
+    }
+  };
+  const sealed = sections.map((regions, i) => regions.map(region => region.holes.filter(h => closedOff(i, h, -1) && closedOff(i, h, 1))));
+  let filled = 0;
+  sections.forEach((regions, i) => {
+    const gone: Polyline[] = [];
+    regions.forEach((region, k) => {
+      if (!sealed[i][k].length) return;
+      region.holes = region.holes.filter(h => !sealed[i][k].includes(h));
+      gone.push(...sealed[i][k]);
+      filled += sealed[i][k].length;
+    });
+    // Anything that floated inside a filled pocket is now inside solid wood: its whole outline lies within the hole.
+    if (gone.length) for (let k = regions.length - 1; k >= 0; k--) {
+      if (gone.some(h => regions[k].outer.every(q => pointInPolygon(q, h)))) regions.splice(k, 1);
+    }
+  });
+  return filled;
 }
 
 /** The hidden strip along the flat back edge of a slab, in drawing coordinates. */

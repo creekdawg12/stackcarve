@@ -51,11 +51,10 @@ export function hardwareText(plan: Plan): { label: string; value: string; detail
   }
   if (h.kind === 'rods') {
     if (!h.count) return { label: 'Rods', value: 'none', detail: 'Glue against a straight board' };
-    return {
-      label: 'Rods',
-      value: `${h.count} × ${num(h.length)} in`,
-      detail: `${fraction(h.hole)} in holes${h.spacers ? `, ${h.spacers} spacers ${fraction(h.spacerLength)} in long` : ''}`
-    };
+    const holes = `${fraction(h.hole)} in holes${h.spacers ? `, ${h.spacers} spacers ${fraction(h.spacerLength)} in long` : ''}`;
+    // Two rods are the same length. More than two are the rods through spaced slabs, each its own length.
+    if (h.count <= 2) return { label: 'Rods', value: `${h.count} × ${num(h.length)} in`, detail: holes };
+    return { label: 'Rods', value: `${h.count}, ${feetText(h.total)} in all`, detail: `longest ${num(h.length)} in, ${holes}` };
   }
   // A statue stacks on long dowels; a plaque is held by short pins. Same holes, different word at the bench.
   const label = plan.mode === 'statue' ? 'Dowels' : 'Pins';

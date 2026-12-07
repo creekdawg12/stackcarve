@@ -8,8 +8,9 @@ import { intersectPolygons, offsetPolygons } from '../geometry/clipper';
 import { placeDowels } from './dowels';
 import { buildEtch } from './hershey';
 import { nestParts } from './nest';
-import { backStrip, clipRegionsToBack, coveredZone, placeRods, silhouetteOfLayers, slabSilhouette } from './wallart';
+import { backStrip, clipRegionsToBack, coveredZone, fillEnclosedVoids, placeRods, silhouetteOfLayers, slabSilhouette } from './wallart';
 import { mountOnSlots, type SlotMount } from './slots';
+import { finishRodEnds, gluedEnds, placeThroughRods, throughRodWarnings, type ThroughRodPlacement } from './rods';
 import { LAYER_HARD_LIMIT, STOCK_SHEET_AREA } from '../defaults';
 
 function makeLayers(sections: SectionRegion[][], thickness: number): SliceLayer[] {
@@ -86,6 +87,7 @@ export async function runPipeline(input: {
   let achievedDepth = 0;
   let stackExtent = 0;
   let backY = 0; // slabs: drawing y of the flat back edge
+  let flatBack = true; // slabs: false when a model keeps its curved back
 
   if (relief) {
     if (!input.heightmap) throw new Error('Load a photo before generating relief slices.');
@@ -174,9 +176,15 @@ export async function runPipeline(input: {
           const regions = sectionGeometry(g, ext.min + i * pitch + t / 2, axis, simplify);
           sections.push(keepDepth < modelDepth - 1e-6 ? clipRegionsToBack(regions, backY) : regions);
         }
+        // Pockets sealed inside the model would only weaken the slabs and leave nowhere for rods.
+        const filled = fillEnclosedVoids(sections);
+        if (filled) warnings.push({ id: 'voids-filled', severity: 'info', message: `The model has hollows sealed inside it (${filled} hole${filled === 1 ? '' : 's'} across the slabs). Nobody could see them, so those slabs are cut solid.` });
         if (keepDepth >= modelDepth - 1e-6) {
           backY = box.min.z;
-          warnings.push({ id: 'slabs-no-back-cut', severity: 'info', message: 'No back cut: slabs keep the model\'s curved back, so only slabs that reach the back plane can take rods. Set a relief depth to give every slab a flat back.' });
+          flatBack = false;
+          warnings.push({ id: 'slabs-no-back-cut', severity: 'info', message: gap > 1e-6
+            ? 'No back cut: the slabs keep the model\'s curved back, so nothing sits flat against the wall. Set a depth off the wall to give every slab a straight back edge.'
+            : 'No back cut: slabs keep the model\'s curved back, so only slabs that reach the back plane can take rods. Set a relief depth to give every slab a flat back.' });
         }
       }
     }
@@ -197,6 +205,28 @@ export async function runPipeline(input: {
   }
   if (slivers) warnings.push({ id: 'slivers-dropped', severity: 'info', message: `${slivers} sliver${slivers === 1 ? '' : 's'} thinner than ${settings.minFeature.toFixed(3)} in dropped (tips of the model that are too small to cut).` });
 
+  // Slabs that stand apart are held by their rods and nothing else. A piece too small to take a hole
+  // (a sliver at the end of the stack, the tip of an ear cut off from its slab) could not be held, so
+  // it is not cut. With a backer plate behind, such pieces glue to that and are kept.
+  const throughRods = mode === 'slabs' && settings.wallArt.mount !== 'slots' && gap > 1e-6;
+  const rodOptions = { zoneDepth: settings.wallArt.backZoneDepth, holeDiameter: settings.wallArt.rodHoleDiameter, edgeClearance: settings.dowelEdgeClearance, thickness: t };
+  // The rods are worked out here, to find those pieces, and kept: unless hollowing changes the slabs
+  // afterwards, they are the rods the piece is built on.
+  let early: { placed: ThroughRodPlacement; parts: Map<Polyline, Part2D>; shift: number } | null = null;
+  if (throughRods && !settings.wallArt.backerPlate) {
+    const trial = makeLayers(sections, t);
+    const placed = placeThroughRods(trial, { ...rodOptions, backY, pitch, gap, reach: settings.wallArt.rodReach, flatBack });
+    // No rod at all means the settings are at fault, not the pieces: leave everything for the error below.
+    if (placed.rods.length) {
+      let loose = 0;
+      trial.forEach((layer, i) => {
+        for (let k = layer.parts.length - 1; k >= 0; k--) if (!layer.parts[k].dowels.length) { sections[i].splice(k, 1); loose++; }
+      });
+      if (loose) warnings.push({ id: 'loose-dropped', severity: 'info', message: `${loose} small piece${loose === 1 ? '' : 's'} that no rod could hold ${loose === 1 ? 'was' : 'were'} left out (too small for a hole). With a backer plate ${loose === 1 ? 'it' : 'they'} would be cut and glued to that.` });
+      early = { placed, parts: new Map(trial.flatMap(l => l.parts).map(p => [p.outer, p])), shift: 0 };
+    }
+  }
+
   // Wall art: slabs or layers that fall entirely behind the back plane do not exist. Trim them
   // from the ends so numbering starts at the first real piece.
   if (wallArt) {
@@ -208,6 +238,8 @@ export async function runPipeline(input: {
     if (dropped > 0 && last >= first) {
       sections.splice(last + 1);
       sections.splice(0, first);
+      // Slabs are renumbered from the first one left; rods placed already count from there too.
+      if (early) early.shift = first;
       if (mode === 'slabs') {
         stackExtent = sections.length * pitch - gap;
         if (slabDirection === 'horizontal') achievedHeight = stackExtent;
@@ -283,7 +315,29 @@ export async function runPipeline(input: {
       if (slabDirection === 'horizontal') achievedHeight = stackExtent;
     }
   } else if (mode === 'slabs') {
-    const placed = placeRods(layers, { backY, zoneDepth: settings.wallArt.backZoneDepth, holeDiameter: settings.wallArt.rodHoleDiameter, edgeClearance: settings.dowelEdgeClearance, thickness: t, pitch, gap });
+    // Touching slabs are glued, and two hidden rods line them up. Slabs with air between them hang on
+    // their rods alone, so those run through the body of the slabs too, with a spacer in every gap.
+    let placed: { rods: RodInfo[]; warnings: WarningItem[] };
+    const hollowed = layers.some(l => l.parts.some(p => p.hollowCuts.length > 0));
+    if (early && early.placed.summary && !hollowed) {
+      // Same slabs as when the rods were worked out: give each its holes and renumber.
+      const { parts: from, shift, placed: was } = early;
+      const now = new Map<Polyline, Part2D>();
+      for (const layer of layers) for (const part of layer.parts) {
+        now.set(part.outer, part);
+        const source = from.get(part.outer);
+        if (source) part.dowels.push(...source.dowels.map(d => ({ ...d })));
+      }
+      const rods = was.rods.map(r => ({ ...r, fromLayer: r.fromLayer - shift, toLayer: r.toLayer - shift }));
+      // A rod that ended against a piece since left out now ends in the open, and takes a full nut.
+      finishRodEnds(rods, layers, { gap, holeDiameter: settings.wallArt.rodHoleDiameter });
+      // The loose pieces are gone; the rest are named by the numbers they now carry.
+      placed = { rods, warnings: throughRodWarnings({ ...was.summary!, loose: [], glued: gluedEnds(rods) }, part => now.get(part.outer)?.label ?? part.label) };
+    } else {
+      placed = throughRods
+        ? placeThroughRods(layers, { ...rodOptions, backY, pitch, gap, reach: settings.wallArt.rodReach, flatBack })
+        : placeRods(layers, { ...rodOptions, backY, pitch, gap });
+    }
     rods = placed.rods;
     warnings.push(...placed.warnings);
   } else {
@@ -315,6 +369,9 @@ export async function runPipeline(input: {
         // Prefer the covered part of the back strip, then the whole strip (only visible from above).
         const covered = zones.length ? intersectPolygons(zones, part.keepSolid) : [];
         zones = covered.length ? covered : intersectPolygons(offsetPolygons([part.outer], -0.1), part.keepSolid);
+        // Slabs standing apart show only their edges from the front, so a number that does not fit the
+        // strip may go anywhere on the face. The last slab's face is the outside of the piece: strip only.
+        if (throughRods && i < sliceCount - 1) zones = [...zones, ...offsetPolygons([part.outer], -0.15)];
       }
       part.etch = buildEtch(part, totalText, settings.textHeight, settings.minTextHeight, { zones, requireZone: wallArt });
     }

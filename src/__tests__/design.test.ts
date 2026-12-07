@@ -261,7 +261,8 @@ describe('carve checks', () => {
 
   it('keeps more detail as the slabs get finer', () => {
     const f = sampleField();
-    const coarse = scoreField(slabs(0.75), f).detail, mid = scoreField(slabs(0.25), f).detail, fine = scoreField(slabs(0.125), f).detail;
+    // A deep piece holds its shape in fairly coarse slabs; it takes slabs an inch and a half wide to lose it.
+    const coarse = scoreField(slabs(1.5), f).detail, mid = scoreField(slabs(0.25), f).detail, fine = scoreField(slabs(0.125), f).detail;
     expect(mid).toBeGreaterThan(coarse);
     expect(fine).toBeGreaterThanOrEqual(mid);
     expect(coarse).toBeLessThan(GOOD);
@@ -331,7 +332,7 @@ describe('carve checks', () => {
 
   it('gives a verdict from the weaker of the two scores', () => {
     const f = sampleField();
-    const coarse = scoreField(slabs(0.75), f);
+    const coarse = scoreField(slabs(1.5), f);
     expect(Math.min(coarse.detail, coarse.sturdy)).toBeLessThan(GOOD);
     expect(coarse.verdict).toBe(Math.min(coarse.detail, coarse.sturdy) >= FAIR ? 'tweak' : 'rework');
   });
@@ -357,10 +358,16 @@ describe('carve checks', () => {
 /* ---------- previews ---------- */
 
 describe('angled preview', () => {
-  it('shows slab builds from the side: narrower than dead on, with the faces between slabs drawn', () => {
+  it('shows slab builds from the side: the stack foreshortened, the depth swung into view, the faces between slabs drawn', () => {
     const f = sampleField();
     const front = renderFrontPreview(START_SETTINGS, f, 300)!, angled = renderAnglePreview(START_SETTINGS, f, 300)!;
-    expect(angled.widthIn).toBeLessThan(front.widthIn);
+    // From 34 degrees round, the stack narrows by the cosine and the depth off the wall shows by the sine.
+    const turn = 34 * Math.PI / 180;
+    const stack = estimatePlan(START_SETTINGS, f).size.width;
+    expect(angled.widthIn).toBeCloseTo(stack * Math.cos(turn) + START_SETTINGS.relief.depth * Math.sin(turn), 0);
+    // A shallow piece comes out narrower than it is dead on; a deep one shows its sides instead.
+    const shallow = { ...START_SETTINGS, relief: { ...START_SETTINGS.relief, depth: 3 } };
+    expect(renderAnglePreview(shallow, f, 300)!.widthIn).toBeLessThan(renderFrontPreview(shallow, f, 300)!.widthIn);
     expect(angled.heightIn).toBeCloseTo(front.heightIn, 0);
     let painted = 0;
     for (let i = 3; i < angled.rgba.length; i += 4) if (angled.rgba[i]) painted++;

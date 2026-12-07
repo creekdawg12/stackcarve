@@ -1,7 +1,7 @@
 import type { BuildMode, PipelineResult, ProjectSettings } from '../types';
 import { LAYER_HARD_LIMIT, LAYER_SOFT_LIMIT, MATERIALS, STOCK_SHEET_AREA, THICKNESS_PRESETS } from '../defaults';
 import { area, bounds } from '../geometry/polygon';
-import { STYLES, styleOf } from '../presets';
+import { STYLES, spacedDepth, styleOf } from '../presets';
 import { stackLayout } from './cut';
 import { backerBoards, slotGeometry, slotRows } from '../engine/slots';
 import { slotBorder } from '../relief/slabs';
@@ -14,7 +14,8 @@ import type { FrontField } from './field';
 export type PlanBasis = 'typical' | 'source' | 'actual';
 
 export type Hardware =
-  | { kind: 'rods'; count: number; length: number; hole: number; spacers: number; spacerLength: number }
+  /** `length` is the longest rod and `total` all of them end to end; with more than two rods they differ in length. */
+  | { kind: 'rods'; count: number; length: number; total: number; hole: number; spacers: number; spacerLength: number }
   /** Slabs plugged into a slotted backer board: no hardware to buy, but boards and rows of slots to cut. */
   | { kind: 'slots'; boards: number; rows: number; tabs: number }
   /** Short dowel pins between neighbouring layers; `longest` exceeds `length` where one pin runs through several. */
@@ -354,7 +355,22 @@ export function pieceWordFor(settings: ProjectSettings, mode: BuildMode): 'slab'
   return mode !== 'slabs' ? 'layer' : settings.wallArt.mount === 'slots' ? 'fin' : 'slab';
 }
 
-function hardwareFor(settings: ProjectSettings, mode: BuildMode, pieces: number, pitch: number, gap: number, longest = 0): Hardware {
+/**
+ * Rods for slabs standing apart, before the slicer has placed them: two along the back that run the
+ * whole stack, and enough through the body that the biggest slab is held within reach everywhere.
+ * A rod's reach covers a circle, but circles overlap and hang over the slab's edge, so each ends up
+ * holding about three tenths of one. Body rods stop where the slabs get small: about two thirds of
+ * the stack. Checked against the slicer's own placement in the tests.
+ */
+export function estimateThroughRods(largestArea: number, reach: number, pieces: number, full: number): { count: number; total: number; spacers: number } {
+  if (pieces < 2) return { count: 0, total: 0, spacers: 0 };
+  const body = Math.max(0, Math.ceil(largestArea / (0.3 * Math.PI * reach * reach)) - 1);
+  const runs = 2 + 0.65 * body;
+  // Each rod is cut a little long for its nuts.
+  return { count: 2 + body, total: full * runs + 0.6 * (2 + body), spacers: Math.round((pieces - 1) * runs) };
+}
+
+function hardwareFor(settings: ProjectSettings, mode: BuildMode, pieces: number, pitch: number, gap: number, longest = 0, largestArea = 0): Hardware {
   const t = settings.materialThickness;
   if (mode === 'slabs' && settings.wallArt.mount === 'slots') {
     // The slicer's own sums: rows no further apart than asked, boards no wider than the sheet.
@@ -366,7 +382,12 @@ function hardwareFor(settings: ProjectSettings, mode: BuildMode, pieces: number,
     return { kind: 'slots', boards, rows, tabs: rows * pieces };
   }
   if (mode === 'slabs') {
-    return { kind: 'rods', count: pieces >= 2 ? 2 : 0, length: Math.max(0, pieces * pitch - gap), hole: settings.wallArt.rodHoleDiameter, spacers: gap > 0 ? 2 * Math.max(0, pieces - 1) : 0, spacerLength: gap };
+    const full = Math.max(0, pieces * pitch - gap);
+    if (gap > 1e-6) {
+      const rods = estimateThroughRods(largestArea, Math.max(1, settings.wallArt.rodReach), pieces, full);
+      return { kind: 'rods', count: rods.count, length: full, total: rods.total, hole: settings.wallArt.rodHoleDiameter, spacers: rods.spacers, spacerLength: gap };
+    }
+    return { kind: 'rods', count: pieces >= 2 ? 2 : 0, length: full, total: pieces >= 2 ? 2 * full : 0, hole: settings.wallArt.rodHoleDiameter, spacers: 0, spacerLength: gap };
   }
   // Two pins at every joint between layers, each long enough to cross it.
   return { kind: 'pins', count: 2 * Math.max(0, pieces - 1), length: 2 * t, longest: 2 * t, diameter: settings.dowelDiameter };
@@ -424,7 +445,7 @@ export function estimatePlan(settings: ProjectSettings, field: FrontField): Plan
     largest: mode === 'statue' ? fitCheck.largest : sr.largest,
     fitsSheet: fitCheck.fits,
     sheets: sr.sheets, sheetLoad: sr.load, stock,
-    hardware: hardwareFor(settings, mode, pieces, pitch, gap, mode === 'slabs' ? (settings.wallArt.slabDirection === 'vertical' ? cut.size.height : cut.size.width) : 0),
+    hardware: hardwareFor(settings, mode, pieces, pitch, gap, mode === 'slabs' ? (settings.wallArt.slabDirection === 'vertical' ? cut.size.height : cut.size.width) : 0, cut.pieces.reduce((m, p) => Math.max(m, p.area), 0)),
     weightLb: netArea * t * density / 1728,
     cost: settings.plan.sheetPrice != null ? stock.likely * settings.plan.sheetPrice : null,
     cutLength: null
@@ -466,7 +487,7 @@ export function actualPlan(result: PipelineResult, settings: ProjectSettings): P
   if (mode === 'slabs' && result.slots) {
     hardware = { kind: 'slots', boards: result.slots.boards, rows: result.slots.rows, tabs: result.slots.tabs };
   } else if (mode === 'slabs') {
-    hardware = { kind: 'rods', count: result.rods.length, length: result.rods.reduce((m, r) => Math.max(m, r.length), 0), hole: settings.wallArt.rodHoleDiameter, spacers: result.rods.reduce((n, r) => n + r.spacerCount, 0), spacerLength: gap };
+    hardware = { kind: 'rods', count: result.rods.length, length: result.rods.reduce((m, r) => Math.max(m, r.length), 0), total: result.rods.reduce((n, r) => n + r.length, 0), hole: settings.wallArt.rodHoleDiameter, spacers: result.rods.reduce((n, r) => n + r.spacerCount, 0), spacerLength: gap };
   } else {
     // Each column of matching holes takes one pin as long as the layers it passes through.
     const spans = new Map<string, number>();
@@ -507,7 +528,9 @@ const fmt = (n: number, digits = 1) => String(Number(n.toFixed(digits)));
 function sizePatch(settings: ProjectSettings, scale: number): { patch: Partial<ProjectSettings>; value: number } {
   if (settings.inputMode === 'relief') {
     const value = Math.max(1, Math.floor(settings.relief.finishedWidth * scale * 2) / 2);
-    return { patch: { relief: { ...settings.relief, finishedWidth: value } }, value };
+    // A depth nobody typed follows the width on slabs that stand apart, so a smaller piece keeps its proportions.
+    const follow = settings.relief.depthAuto && styleOf(settings) === 'lineart' ? { depth: spacedDepth(value) } : {};
+    return { patch: { relief: { ...settings.relief, finishedWidth: value, ...follow } }, value };
   }
   const value = Math.max(1, Math.floor(settings.targetHeight * scale * 2) / 2);
   return { patch: { targetHeight: value }, value };
@@ -607,11 +630,24 @@ export function planNotes(plan: Plan, settings: ProjectSettings, field: FrontFie
     }
   }
 
-  // 5. Weight decides how it hangs.
+  // 5. Weight decides how it hangs. Spaced slabs with no board behind hang by a rod, which suits a light piece.
+  const spaced = plan.mode === 'slabs' && settings.wallArt.mount !== 'slots' && plan.gap > 1e-6;
+  const bare = spaced && !settings.wallArt.backerPlate;
+  const addBacker: Fix = { label: 'Add the backer plate', patch: { wallArt: { ...settings.wallArt, backerPlate: true } } };
   if (plan.mode !== 'statue' && plan.weightLb > 30) {
-    notes.push({ level: 'warn', text: settings.wallArt.mount === 'slots' && plan.mode === 'slabs'
-      ? `About ${Math.round(plan.weightLb)} lb on the wall. Screw the backer into studs, not just drywall.`
-      : `About ${Math.round(plan.weightLb)} lb on the wall. Plan on a French cleat screwed into studs.` });
+    notes.push(settings.wallArt.mount === 'slots' && plan.mode === 'slabs'
+      ? { level: 'warn', text: `About ${Math.round(plan.weightLb)} lb on the wall. Screw the backer into studs, not just drywall.` }
+      : bare
+        ? { level: 'warn', text: `About ${Math.round(plan.weightLb)} lb on the wall is a lot to hang by a rod. A backer plate gives you a French cleat to screw into studs.`, fixes: [addBacker] }
+        : { level: 'warn', text: `About ${Math.round(plan.weightLb)} lb on the wall. Plan on a French cleat screwed into studs.` });
+  } else if (bare && settings.wallArt.slabDirection === 'horizontal') {
+    notes.push({ level: 'warn', text: 'Side to side slabs sit on upright rods, which leaves nothing level to hang them by. A backer plate does that.', fixes: [addBacker] });
+  }
+
+  // 6. Spaced slabs get their look from depth: a shallow one reads as a flat mask.
+  if (spaced && plan.photo && settings.relief.field === 'none' && plan.size.width > 0 && settings.relief.depth < 0.3 * plan.size.width - 1e-6) {
+    const deep = Math.max(0.5, Math.round(plan.size.width * 0.5 * 4) / 4);
+    notes.push({ level: 'info', text: `This is a low relief: ${fmt(settings.relief.depth, 2)} in deep on a ${fmt(plan.size.width)} in piece. Slabs standing apart read best with depth, the way a sliced head does.`, fixes: [{ label: `Make it ${fmt(deep, 2)} in deep`, patch: { relief: { ...settings.relief, depth: deep, depthAuto: false } } }] });
   }
 
   if (plan.basis === 'typical') {

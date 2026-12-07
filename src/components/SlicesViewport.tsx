@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useStore } from '../store';
 import { EmptyStage } from './EmptyStage';
-import type { Part2D, PipelineResult, Polyline } from '../types';
+import type { MaterialId, Part2D, PipelineResult, Polyline } from '../types';
+import { rodEndAllowance } from '../engine/rods';
 
 function toPath(poly: Polyline) {
   const path = new THREE.Path();
@@ -22,20 +23,38 @@ function shapeForPart(part: Part2D) {
   return shape;
 }
 
-const WOOD = new THREE.MeshStandardMaterial({ color: 0xc08a52, roughness: .72, metalness: .02 });
+/** How the slabs are shown: as the raw sheet, or painted, which is how spaced slabs are often finished. */
+export type Finish = 'wood' | 'white' | 'black';
+const FINISHES: { id: Finish; label: string }[] = [{ id: 'wood', label: 'Wood' }, { id: 'white', label: 'White' }, { id: 'black', label: 'Black' }];
+const FINISH_KEY = 'stackcarve.finish';
+/** Sheet goods as they look freshly cut, matching the plan sheet's drawings. */
+const STOCK_COLOR: Record<MaterialId, number> = { mdf: 0xc4a070, birch: 0xdec598, plywood: 0xd2b07a, hardboard: 0x926c4a };
+/** Face colour, edge-line colour and line strength for a finish. */
+function finishLook(finish: Finish, material: MaterialId): { face: number; line: number; lineOpacity: number; roughness: number } {
+  if (finish === 'white') return { face: 0xeceae4, line: 0x3a3a3a, lineOpacity: .5, roughness: .85 };
+  if (finish === 'black') return { face: 0x2c2d30, line: 0xb9bcc2, lineOpacity: .35, roughness: .7 };
+  return { face: STOCK_COLOR[material] ?? STOCK_COLOR.mdf, line: 0x3b2a17, lineOpacity: .45, roughness: .74 };
+}
+
 const BACKER = new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: .8 });
 const SELECTED = new THREE.MeshStandardMaterial({ color: 0xf2ba62, emissive: 0x3c2100, roughness: .65 });
 const PIN = new THREE.MeshStandardMaterial({ color: 0x6aa487, roughness: .5 });
 const ROD = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, roughness: .35, metalness: .6 });
 const SLEEVE = new THREE.MeshStandardMaterial({ color: 0x4f5d68, roughness: .6 });
+const NUT = new THREE.MeshStandardMaterial({ color: 0xc9d2d8, roughness: .3, metalness: .8 });
 const WALL = new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: .95, side: THREE.DoubleSide });
+/** Behind slabs the wall is drawn from the room side only, so turning the piece round shows its back and not a blank wall. */
+const WALL_ROOM_SIDE = new THREE.MeshStandardMaterial({ color: 0x2a3138, roughness: .95, side: THREE.BackSide });
 
 interface Built {
   group: THREE.Group;
   /** Objects whose position along the stack depends on the explode factor. */
-  stacked: { obj: THREE.Object3D; layer: number; kind: 'slab' | 'pin' | 'rod' | 'sleeve' | 'backer' | 'wall'; from?: number; to?: number; base?: THREE.Vector3 }[];
+  stacked: { obj: THREE.Object3D; layer: number; kind: 'slab' | 'pin' | 'rod' | 'sleeve' | 'nut' | 'backer' | 'wall'; from?: number; to?: number; base?: THREE.Vector3; pad?: number; padEnd?: number }[];
   clickable: THREE.Mesh[];
   byPart: Map<string, THREE.Mesh>;
+  /** Shared by every slab, so a change of finish recolours them all without rebuilding. */
+  slabMaterial: THREE.MeshStandardMaterial;
+  lineMaterial: THREE.LineBasicMaterial;
   backY: number;
   t: number;
   vertical: boolean;
@@ -51,14 +70,20 @@ function buildScene(result: PipelineResult): Built {
   const clickable: THREE.Mesh[] = [];
   const byPart = new Map<string, THREE.Mesh>();
   const slices = result.layers.filter(l => l.parts.some(p => p.role !== 'backer'));
+  const slabMaterial = new THREE.MeshStandardMaterial({ color: STOCK_COLOR.mdf, roughness: .74, metalness: .02 });
+  const lineMaterial = new THREE.LineBasicMaterial({ color: 0x3b2a17, transparent: true, opacity: .45 });
   let backY = Infinity;
 
   for (const layer of slices) for (const part of layer.parts) {
     if (part.role === 'backer') continue;
     for (const q of part.outer) backY = Math.min(backY, q.y);
     const geo = new THREE.ExtrudeGeometry(shapeForPart(part), { depth: layer.thickness, bevelEnabled: false, curveSegments: 16 });
-    const m = new THREE.Mesh(geo, WOOD);
+    const m = new THREE.Mesh(geo, slabMaterial);
     m.userData.partId = part.id; m.userData.layerIndex = layer.index; m.castShadow = true; m.receiveShadow = true;
+    // Every cut edge drawn as a fine line, so slabs standing apart read as separate plates.
+    const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), lineMaterial);
+    lines.raycast = () => {};
+    m.add(lines);
     group.add(m); clickable.push(m); byPart.set(part.id, m);
     stacked.push({ obj: m, layer: layer.index, kind: 'slab' });
     for (const d of part.dowels) {
@@ -74,7 +99,24 @@ function buildScene(result: PipelineResult): Built {
     const cyl = new THREE.Mesh(new THREE.CylinderGeometry(rod.holeDiameter * .42, rod.holeDiameter * .42, 1, 20), ROD);
     cyl.rotation.x = Math.PI / 2;
     group.add(cyl);
-    stacked.push({ obj: cyl, layer: rod.fromLayer, kind: 'rod', from: rod.fromLayer, to: rod.toLayer, base: new THREE.Vector3(rod.x, rod.y, 0) });
+    // Rods through spaced slabs stand a little proud where they carry a nut, and stop flush where they are glued.
+    const gap = Math.max(0, result.pitch - t);
+    const proudOf = (end: 0 | 1) => {
+      if (!rod.role) return 0;
+      const kind = rod.ends?.[end] ?? 'nut';
+      return kind === 'nut' ? rodEndAllowance(rod.holeDiameter) : kind === 'thin' ? Math.max(0, Math.min(rodEndAllowance(rod.holeDiameter), gap - 0.03)) : 0;
+    };
+    const nutRadius = rod.holeDiameter * .85;
+    stacked.push({ obj: cyl, layer: rod.fromLayer, kind: 'rod', from: rod.fromLayer, to: rod.toLayer, base: new THREE.Vector3(rod.x, rod.y, 0), pad: proudOf(0), padEnd: proudOf(1) });
+    if (rod.role) for (const end of [0, 1] as const) {
+      const kind = rod.ends?.[end] ?? 'nut';
+      if (kind === 'glued') continue;
+      const nutHeight = kind === 'thin' ? .12 : .2;
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(nutRadius, nutRadius, nutHeight, 6), NUT);
+      nut.rotation.x = Math.PI / 2;
+      group.add(nut);
+      stacked.push({ obj: nut, layer: end ? rod.toLayer : rod.fromLayer, kind: 'nut', from: end, base: new THREE.Vector3(rod.x, rod.y, 0), pad: nutHeight / 2 });
+    }
     if (rod.spacerLength > 0) for (let i = rod.fromLayer; i < rod.toLayer; i++) {
       const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(rod.holeDiameter * .75, rod.holeDiameter * .75, 1, 16), SLEEVE);
       sleeve.rotation.x = Math.PI / 2;
@@ -95,14 +137,14 @@ function buildScene(result: PipelineResult): Built {
     }
   }
   if (mode !== 'statue') {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), WALL);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mode === 'slabs' ? WALL_ROOM_SIDE : WALL);
     wall.receiveShadow = true;
     group.add(wall);
     stacked.push({ obj: wall, layer: 0, kind: 'wall' });
   }
   if (mode === 'terraced') group.rotation.x = Math.PI / 2;
   if (vertical) group.rotation.y = -Math.PI / 2;
-  return { group, stacked, clickable, byPart, backY, t, vertical };
+  return { group, stacked, clickable, byPart, slabMaterial, lineMaterial, backY, t, vertical };
 }
 
 /** Place everything for the current explode factor. Geometry is reused; only transforms change. */
@@ -122,8 +164,13 @@ function layout(built: Built, result: PipelineResult, explode: number) {
   for (const s of built.stacked) {
     switch (s.kind) {
       case 'pin': s.obj.position.set(s.base!.x, s.base!.y, s.layer * pitchE + s.base!.z); break;
+      case 'nut': {
+        // from 0 = the end under the first slab, 1 = the end past the last.
+        s.obj.position.set(s.base!.x, s.base!.y, s.from ? s.layer * pitchE + t + s.pad! : s.layer * pitchE - s.pad!);
+        break;
+      }
       case 'rod': {
-        const z0 = s.from! * pitchE, z1 = s.to! * pitchE + t;
+        const z0 = s.from! * pitchE - (s.pad ?? 0), z1 = s.to! * pitchE + t + (s.padEnd ?? s.pad ?? 0);
         s.obj.scale.set(1, Math.max(0.01, z1 - z0), 1);
         s.obj.position.set(s.base!.x, s.base!.y, (z0 + z1) / 2);
         break;
@@ -167,20 +214,41 @@ function layout(built: Built, result: PipelineResult, explode: number) {
   }
 }
 
+/** Pieces that already stand apart are shown as they will hang; touching ones open pulled apart. */
+function asBuilt(result: PipelineResult | null): boolean {
+  if (!result) return false;
+  return !!result.slots || (result.buildMode === 'slabs' && result.pitch > (result.layers[0]?.thickness ?? 0) + 1e-6);
+}
+
+function viewHint(result: PipelineResult): string {
+  const vertical = result.slabDirection === 'vertical';
+  if (result.slots) return vertical ? 'Fins tap into the slotted backer, left to right.' : 'Fins tap into the slotted backer, bottom to top.';
+  if (result.buildMode === 'slabs') {
+    if (result.rods.some(r => r.role)) return `Slabs stand apart on ${result.rods.length} rods, ${vertical ? 'left to right' : 'bottom to top'}, with a spacer in every gap.`;
+    return vertical ? 'Slabs stack left to right on two hidden rods.' : 'Slabs stack bottom to top on two hidden rods.';
+  }
+  return result.buildMode === 'terraced' ? 'Layer 1 sits on the wall and the rest step toward you.' : 'Layers stack bottom to top on the dowels.';
+}
+
 export function SlicesViewport() {
   const host = useRef<HTMLDivElement>(null);
-  const { result, selectedPartId, dispatch } = useStore();
-  // Stacked slabs open pulled apart a little so each one reads; a wave wall opens as it will hang.
-  const [explode, setExplode] = useState(() => result?.slots ? 0 : .25);
+  const { result, settings, selectedPartId, dispatch } = useStore();
+  // Touching slabs open pulled apart a little so each one reads. Fins in a backer and slabs standing
+  // apart on rods already show every piece, so they open as they will hang.
+  const [explode, setExplode] = useState(() => asBuilt(result) ? 0 : .25);
+  const [finish, setFinish] = useState<Finish>(() => {
+    try { const saved = localStorage.getItem(FINISH_KEY); return saved === 'white' || saved === 'black' ? saved : 'wood'; } catch { return 'wood'; }
+  });
   const scene = useRef<{ built: Built; camera: THREE.PerspectiveCamera; orbit: OrbitControls; fit: () => void } | null>(null);
   const explodeRef = useRef(explode);
   const slottedRef = useRef<boolean | null>(null);
+  const material = settings.plan.material;
 
   // Scene lifetime: one per result.
   useEffect(() => {
     if (!host.current || !result) return;
     const el = host.current;
-    const slotted = !!result.slots;
+    const slotted = asBuilt(result);
     if (slottedRef.current !== slotted) {
       // A different kind of build: start from that kind's own view, before the camera is fitted to it.
       if (slottedRef.current !== null || explodeRef.current !== (slotted ? 0 : .25)) { explodeRef.current = slotted ? 0 : .25; setExplode(explodeRef.current); }
@@ -199,16 +267,22 @@ export function SlicesViewport() {
     layout(built, result, explodeRef.current);
 
     const fit = () => {
-      const box = new THREE.Box3().setFromObject(built.group);
+      // Frame the piece itself. The wall behind it is a backdrop and may run off the screen.
+      const box = new THREE.Box3();
+      built.group.updateMatrixWorld(true);
+      for (const s of built.stacked) if (s.kind !== 'wall') box.expandByObject(s.obj);
+      if (box.isEmpty()) box.setFromObject(built.group);
       const sphere = box.getBoundingSphere(new THREE.Sphere());
       // A tall, narrow view (a phone, an iPad held upright) sees less to the sides; back off until the piece fits.
       const rect = el.getBoundingClientRect();
       const aspect = rect.width / Math.max(1, rect.height);
-      const d = Math.max(8, sphere.radius * 2.6 * Math.max(1, 1 / Math.max(0.3, aspect)));
+      const d = Math.max(8, sphere.radius * 2.9 * Math.max(1, 1 / Math.max(0.3, aspect)));
       orbit.target.copy(sphere.center);
       const mode = result.buildMode;
       if (mode === 'statue') camera.position.set(sphere.center.x + d, sphere.center.y - d, sphere.center.z + d * .7);
       else if (mode === 'terraced') camera.position.set(sphere.center.x + d * .35, sphere.center.y - d, sphere.center.z + d * .25);
+      // Slabs standing apart are best seen from well to one side, where the faces between them show.
+      else if (asBuilt(result) && !result.slots) camera.position.copy(sphere.center).add(new THREE.Vector3(-.62, .76, .2).normalize().multiplyScalar(d));
       else camera.position.set(sphere.center.x - d * .35, sphere.center.y + d, sphere.center.z + d * .25);
       light.position.copy(camera.position).add(new THREE.Vector3(0, 0, d * .6));
       // Shadows cover the whole piece, not just the patch around the origin the light looks at by default.
@@ -261,8 +335,18 @@ export function SlicesViewport() {
   useEffect(() => {
     const s = scene.current;
     if (!s) return;
-    for (const [id, mesh] of s.built.byPart) mesh.material = id === selectedPartId ? SELECTED : (mesh.userData.isBacker ? BACKER : WOOD);
+    for (const [id, mesh] of s.built.byPart) mesh.material = id === selectedPartId ? SELECTED : (mesh.userData.isBacker ? BACKER : s.built.slabMaterial);
   }, [selectedPartId, result]);
+
+  // Finish: recolour the slabs and their edge lines in place.
+  useEffect(() => {
+    const s = scene.current;
+    if (!s) return;
+    const look = finishLook(finish, material);
+    s.built.slabMaterial.color.setHex(look.face); s.built.slabMaterial.roughness = look.roughness;
+    s.built.lineMaterial.color.setHex(look.line); s.built.lineMaterial.opacity = look.lineOpacity;
+    try { localStorage.setItem(FINISH_KEY, finish); } catch { /* storage blocked */ }
+  }, [finish, material, result]);
 
   const zoom = (factor: number) => {
     const s = scene.current; if (!s) return;
@@ -279,6 +363,9 @@ export function SlicesViewport() {
       <button type="button" onClick={() => zoom(1.25)} title="Zoom out" aria-label="Zoom out">−</button>
       <button type="button" onClick={() => scene.current?.fit()} title="Fit the whole piece in view">Fit</button>
     </div>
-    <div className="viewport-hint">{result.slots ? (result.slabDirection === 'vertical' ? 'Fins tap into the slotted backer, left to right.' : 'Fins tap into the slotted backer, bottom to top.') : result.buildMode === 'slabs' ? (result.slabDirection === 'vertical' ? 'Slabs stack left to right on two hidden rods.' : 'Slabs stack bottom to top on two hidden rods.') : result.buildMode === 'terraced' ? 'Layer 1 sits on the wall and the rest step toward you.' : 'Layers stack bottom to top on the dowels.'} Drag to turn, pinch to zoom, tap a part to select it.</div>
+    <div className="finish" role="group" aria-label="Finish">
+      {FINISHES.map(f => <button key={f.id} type="button" className={f.id === finish ? 'active' : ''} aria-pressed={f.id === finish} onClick={() => setFinish(f.id)}><i className={`swatch ${f.id}`} aria-hidden="true"/>{f.label}</button>)}
+    </div>
+    <div className="viewport-hint">{viewHint(result)} Drag to turn, pinch to zoom, tap a part to select it.</div>
   </div>;
 }
