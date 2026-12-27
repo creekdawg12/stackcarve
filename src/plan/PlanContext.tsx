@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { composeHeightmap, panelBase, type HeightmapData } from '../relief/heightmap';
-import { fieldFromHeightmap, fieldFromMesh, sampleField, type FrontField } from './field';
+import { usePaint } from '../paint/PaintContext';
+import { fieldFromHeightmap, fieldFromMesh, fieldFromPlates, sampleField, type FrontField } from './field';
 import { actualPlan, estimatePlan, planNotes, type Plan, type PlanNote } from './plan';
 
 interface PlanValue {
@@ -26,12 +27,14 @@ function useDebounced<T>(value: T, ms: number): T {
 
 export function PlanProvider({ children }: { children: React.ReactNode }) {
   const { settings, mesh, reliefBase, mask, result, stale } = useStore();
+  const paint = usePaint();
   const photo = settings.inputMode === 'relief';
   const r = settings.relief;
 
   // Only the settings that shape the depth itself recompute it; size and stock do not.
   // A whole panel of fins needs no picture: with none, an empty base of the panel's shape stands in.
-  const base = photo ? reliefBase ?? (r.field !== 'none' ? panelBase(r) : null) : null;
+  // A painted portrait has no depth to compose: its plates come ready made.
+  const base = photo && !paint.on ? reliefBase ?? (r.field !== 'none' ? panelBase(r) : null) : null;
   // A panel's grid follows its shape, and a subject is placed on it, so those count too.
   const panelShape = photo && r.field !== 'none' ? `${r.finishedWidth}x${r.panelHeight}` : '';
   const composed = useMemo(
@@ -49,10 +52,12 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     [photo, mesh, rotation, view]
   );
 
+  const plates = useMemo(() => paint.on && paint.planned ? fieldFromPlates(paint.planned.map, paint.planned.stack, !paint.art ? 'plain' : paint.sample ? 'sample' : undefined) : null, [paint.on, paint.planned, paint.art, paint.sample]);
   const field = useMemo<FrontField>(() => {
+    if (plates) return plates;
     if (composed) return { ...fieldFromHeightmap(composed, r.backgroundThreshold), blank: !!base?.blank };
     return meshField ?? sampleField();
-  }, [composed, base, meshField, r.backgroundThreshold]);
+  }, [plates, composed, base, meshField, r.backgroundThreshold]);
 
   const estimate = useMemo(() => estimatePlan(settings, field), [settings, field]);
   const actual = useMemo(() => result && !stale ? actualPlan(result, settings) : null, [result, stale, settings]);

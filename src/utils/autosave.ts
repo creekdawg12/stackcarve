@@ -36,13 +36,13 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
   }));
 }
 
-export async function writeAutosave(input: { projectName: string; settings: ProjectSettings; sourceAsset: SourceAsset | null; base: ReliefBase | null; mask: Uint8Array | null }) {
+export async function writeAutosave(input: { projectName: string; settings: ProjectSettings; sourceAsset: SourceAsset | null; base: ReliefBase | null; mask: Uint8Array | null; marks?: Uint8Array | null }) {
   const record: AutosaveRecord = {
     savedAt: new Date().toISOString(),
     projectName: input.projectName,
     settings: input.settings,
     sourceAsset: input.sourceAsset,
-    relief: encodeRelief(input.base, input.mask)
+    relief: encodeRelief(input.base, input.mask, input.marks)
   };
   try { await tx('readwrite', store => store.put(record, KEY)); } catch { /* best effort */ }
 }

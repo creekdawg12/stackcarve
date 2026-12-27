@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS } from './defaults';
 import type { ProjectSettings } from './types';
 
-export type StyleId = 'wavewall' | 'plaque' | 'lineart' | 'stack' | 'statue';
+export type StyleId = 'wavewall' | 'plaque' | 'lineart' | 'stack' | 'statue' | 'painted';
 
 export interface StyleDef {
   id: StyleId;
@@ -71,7 +71,24 @@ function wallArtBasics(s: ProjectSettings): Partial<ProjectSettings> {
   return { materialThickness: 0.25, targetHeight: 20 };
 }
 
-export const STYLES: StyleDef[] = [
+/** The painted portrait's own stock: twelve layers this thin make a stack an inch and a half deep. */
+const PAINTED_STOCK = 0.125;
+
+/**
+ * Settings as another style should find them. Layers that follow the light, and stock as thin as they
+ * are cut from, belong to the painted portrait alone; size and stock otherwise survive the switch.
+ */
+function leavingPainted(s: ProjectSettings): Partial<ProjectSettings> {
+  if (s.relief.layering !== 'light') return {};
+  return { materialThickness: s.materialThickness < 0.1875 ? 0.25 : s.materialThickness, relief: { ...s.relief, layering: 'depth' } };
+}
+
+/** How far a painted portrait's layers stand off its board. */
+export function paintedDepth(s: Pick<ProjectSettings, 'paint' | 'materialThickness'>): number {
+  return s.paint.layers * s.materialThickness;
+}
+
+const STYLE_LIST: StyleDef[] = [
   {
     id: 'lineart', label: 'Line-art slabs',
     blurb: 'Thin slabs on edge with air between them, like a sliced sculpture. Threaded rods run through the slabs and spacers hold them apart.',
@@ -114,6 +131,21 @@ export const STYLES: StyleDef[] = [
     }
   },
   {
+    id: 'painted', label: 'Painted portrait', apart: true,
+    blurb: 'A photo cut into thin layers by its light and shade, painted dark to light and glued up on a board. Best with a face lit from one side.',
+    apply: s => {
+      const fresh = styleOf(s) !== 'painted';
+      return {
+        ...wallArtBasics(s), ...WALL_ART_CUT, inputMode: 'relief', buildMode: 'terraced', hollowEnabled: false,
+        // Small pieces are the point here: around the eyes they are a quarter inch or so across.
+        minFeature: 0.06,
+        materialThickness: fresh ? PAINTED_STOCK : s.materialThickness,
+        relief: { ...s.relief, layering: 'light', field: 'none', ...(fresh ? { finishedWidth: Math.max(s.relief.finishedWidth, 24) } : {}) },
+        wallArt: { ...s.wallArt, mount: 'rods', slabGap: 0, backerPlate: false }
+      };
+    }
+  },
+  {
     id: 'plaque', label: 'Face plaque',
     blurb: 'Layers flat against the wall, stepping toward you like a contour map.',
     apply: s => ({
@@ -144,11 +176,16 @@ export const STYLES: StyleDef[] = [
   }
 ];
 
+/** Every style, each starting from settings that have left the painted portrait behind. */
+export const STYLES: StyleDef[] = STYLE_LIST.map(style => style.id === 'painted' ? style : {
+  ...style, apply: s => { const start = leavingPainted(s); return { ...start, ...style.apply({ ...s, ...start }) }; }
+});
+
 /** Which style the current settings amount to. Derived, so it can never disagree with the build. */
 export function styleOf(s: ProjectSettings): StyleId {
   const mode = s.inputMode === 'relief' && s.buildMode === 'statue' ? 'terraced' : s.buildMode;
   if (mode === 'statue') return 'statue';
-  if (mode === 'terraced') return 'plaque';
+  if (mode === 'terraced') return s.inputMode === 'relief' && s.relief.layering === 'light' ? 'painted' : 'plaque';
   if (s.wallArt.mount === 'slots') return 'wavewall';
   return s.wallArt.slabGap > 0 ? 'lineart' : 'stack';
 }

@@ -290,3 +290,9 @@ export function planSplit(img: Pixels): SplitPlan {
   });
   return { background, parts };
 }
+
+/** Keep a picture in one piece, frame and all, cut out only if it came with a transparent background. */
+export function keepWhole(img: Pixels): SplitPlan {
+  const background = readBackground(img);
+  return { background, parts: [{ crop: { x0: 0, y0: 0, x1: img.width - 1, y1: img.height - 1 }, mask: background.kind === 'alpha' ? background.mask : null, position: null }] };
+}

@@ -3,6 +3,7 @@ import { useActions } from '../actions';
 import { useDesign } from '../design/DesignContext';
 import { sourceReady } from '../engine/generate';
 import { aiSupported } from '../relief/ai';
+import { styleOf } from '../presets';
 import type { AppStep } from '../types';
 
 export interface NextAction { label: string; run: () => void }
@@ -16,6 +17,8 @@ export function useNextAction(): { primary: NextAction; secondary: NextAction | 
   const actions = useActions();
   const design = useDesign();
   const photo = settings.inputMode === 'relief';
+  // A painted portrait works from the photo's light: no idea to draw first, nothing to judge, no depth to estimate.
+  const painted = styleOf(settings) === 'painted';
   const ready = sourceReady({ settings, mesh, reliefBase });
   const fresh = !!result && !stale;
   const go = (value: AppStep) => () => dispatch({ type: 'step', value });
@@ -27,6 +30,14 @@ export function useNextAction(): { primary: NextAction; secondary: NextAction | 
   if (!ready) {
     if (step !== 'source') return { primary: { label: photo ? 'Next: design the piece' : 'Next: add your 3D model', run: go('source') }, secondary: null };
     if (!photo) return { primary: { label: 'Choose a 3D model', run: actions.pickMesh }, secondary: null };
+    if (painted) {
+      // Photos can be waiting from before a reload, or from another style: one tap puts one back to work.
+      const waitingPhoto = design.pictures.find(p => p.id === design.selectedId) ?? design.pictures[0];
+      const choose: NextAction = { label: 'Choose a photo', run: actions.pickPhoto };
+      return waitingPhoto
+        ? { primary: { label: 'Use your photo', run: () => { void design.use(waitingPhoto.id); } }, secondary: { ...choose, label: 'Choose another photo' } }
+        : { primary: choose, secondary: pasteIt('Paste a photo instead') };
+    }
     // The Design step: an idea goes out to ChatGPT, pictures come back, the best one gets used.
     if (design.pictures.length) {
       if (waiting) return { primary: judge, secondary: null };
@@ -49,6 +60,7 @@ export function useNextAction(): { primary: NextAction; secondary: NextAction | 
     if (step === 'slices') return { primary: { label: 'Next: cut sheets', run: go('sheets') }, secondary: null };
     return { primary: { label: 'View the slices', run: go('slices') }, secondary: null };
   }
+  if (painted) return { primary: generate, secondary: null };
   // Pictures still waiting in the tray are judged before moving on, while they are what is on screen.
   if (step === 'source' && photo && design.view === 'pictures' && design.pictures.length > 1 && waiting && aiSupported()) {
     return { primary: judge, secondary: { label: 'Generate from the one in use', run: generate.run } };

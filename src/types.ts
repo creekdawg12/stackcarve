@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { PaintSettings } from './paint/types';
 
 export type Axis = 'X' | 'Y' | 'Z';
 export type InputMode = 'mesh' | 'relief' | 'ai';
@@ -31,6 +32,11 @@ export type SlabDirection = 'horizontal' | 'vertical';
 
 export interface ReliefSettings {
   source: ReliefSource;
+  /**
+   * What a stack of layers from a photo follows. 'depth' steps out with the subject's shape. 'light'
+   * steps up with the picture's brightness: thin layers, painted dark to light, that add up to the photo.
+   */
+  layering: 'depth' | 'light';
   invert: boolean;
   blackPoint: number;
   whitePoint: number;
@@ -172,6 +178,8 @@ export interface ProjectSettings {
   allowRotate90: boolean;
   nestInCutouts: boolean;
   relief: ReliefSettings;
+  /** The painted portrait: layers cut from light and shade. Used only while relief.layering is 'light'. */
+  paint: PaintSettings;
   ai: AiSettings;
   plan: PlanSettings;
 }
@@ -315,6 +323,8 @@ export interface PipelineResult {
   slabDirection: SlabDirection;
   /** Slabs: total extent along the stacking direction, gaps included. */
   stackExtent: number;
+  /** Painted portraits: a paint colour for each layer from the board up, the board's own, and how many pieces the layers come to. */
+  painted?: { colours: string[]; backer: string; pieces: number };
 }
 
 export interface StoredRelief {
@@ -322,6 +332,8 @@ export interface StoredRelief {
   base?: { source: ReliefSource; width: number; height: number; data: string };
   /** Base64 of uint8 mask (0 or 255) at the same size. */
   mask?: { width: number; height: number; data: string };
+  /** Base64 of a painted portrait's marks at the same size: what is held low, and where fine detail stays. */
+  marks?: { width: number; height: number; data: string };
 }
 
 export interface StackCarveProject {

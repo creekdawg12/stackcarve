@@ -8,6 +8,9 @@ import { useJudgement } from '../../design/useJudgement';
 import { FAIR, GOOD, VERDICT_LABEL } from '../../design/score';
 import { IdeaBlock } from '../DesignStage';
 import { ModelIdeaBlock } from '../ModelIdea';
+import { LayerControls } from '../PaintDesign';
+import { usePaint } from '../../paint/PaintContext';
+import { styleOf } from '../../presets';
 import { NumberField } from '../NumberField';
 import { Disclosure, Row, Segmented, useNarrow } from '../ui';
 
@@ -121,6 +124,45 @@ function PhotoSource() {
   </div>;
 }
 
+/** The side panel for a painted portrait: the photo, what was found in it, and what shapes the layers. */
+function PaintSource() {
+  const { mask } = useStore();
+  const { pickPhoto, runCutout } = useActions();
+  const design = useDesign();
+  const narrow = useNarrow();
+  const { photo, sample, startOver } = usePaint();
+  const active = design.pictures.find(p => p.id === design.activeId) ?? null;
+  const faces = photo?.faces.length ?? 0, found = !!photo?.mask;
+  const whole = !mask || mask.every(v => v !== 0);
+
+  return <div className="step-panel">
+    {/* While the sample stands in, the card beside it says how to add a photo. */}
+    {!sample && <section className="group">
+      <div className="group-head"><h2>Your photo</h2>{design.pictures.length > 1 && <span className="count">{design.pictures.length} in the tray</span>}</div>
+      {active && <p className="in-use">{active.name}</p>}
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={pickPhoto}>Choose another</button>
+        <button type="button" className="btn" onClick={() => { void design.paste(); }}>Paste</button>
+      </div>
+      {photo && <ol className="todo">
+          <li className={whole ? '' : 'done'}>
+            <div><b>{!whole && <Check/>}Cutout</b><small>{whole ? (found ? 'The whole photo is used' : 'No person found, so the whole photo is used') : 'Everything behind is left out'}</small></div>
+            {found && whole ? <button type="button" className="btn strong" onClick={startOver}>Cut out</button> : <button type="button" className={whole ? 'btn strong' : 'btn'} title="Uses a larger model, downloaded once" onClick={() => { void runCutout(); }}>{whole ? 'Cut out subject' : 'Try again'}</button>}
+          </li>
+          <li className={faces ? 'done' : ''}>
+            <div><b>{faces > 0 && <Check/>}{faces > 1 ? `${faces} faces` : 'Face'}</b><small>{faces ? 'Eyes and mouth kept fine, clothes held low' : 'None found. Paint eyes and clothes in under Touch up'}</small></div>
+          </li>
+        </ol>}
+      {photo?.failed && <p className="hint stale">The files that find people and faces did not load, so nothing was cut out. Check the connection and reload the page.</p>}
+    </section>}
+    {narrow ? <p className="hint">What shapes the layers is under the picture.</p> : <LayerControls/>}
+    <Disclosure title="How it works">
+      <p className="hint">Height here is brightness, not depth. Layer 1 is the outline, and each layer after it covers the parts of the photo that are at least so bright. Painted dark to light and glued in order, the stack is the picture.</p>
+      <p className="hint">Finding the person and the face runs on this device, with two small models from Google's MediaPipe that come with the app. Try again uses a larger model, which downloads once. Nothing is uploaded.</p>
+    </Disclosure>
+  </div>;
+}
+
 function ModelSource() {
   const { settings, patchSettings, mesh, sourceAsset } = useStore();
   const { loadSample, generateWithMeshy } = useActions();
@@ -194,5 +236,6 @@ function ModelSource() {
 
 export function SourcePanel() {
   const { settings } = useStore();
+  if (styleOf(settings) === 'painted') return <PaintSource/>;
   return settings.inputMode === 'relief' ? <PhotoSource/> : <ModelSource/>;
 }

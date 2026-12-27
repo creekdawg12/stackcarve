@@ -1,5 +1,5 @@
 import { maskFromAlpha } from '../relief/heightmap';
-import { planSplit, type Box, type Pixels } from './split';
+import { keepWhole, planSplit, type Box, type Pixels } from './split';
 import type { Picture } from './types';
 
 /** Long side, in pixels, of the copy that is analysed for background and subjects. */
@@ -39,9 +39,10 @@ export interface Intake {
 /**
  * Turn an incoming image into tray pictures. A sheet on a plain or transparent background comes
  * apart into one picture per design, each cropped to its subject and cut out; an ordinary photo
- * passes through whole, for the cutout tool to deal with later.
+ * passes through whole, for the cutout tool to deal with later. With `whole`, every picture does:
+ * a portrait keeps its frame, plain backdrop or not.
  */
-export async function intake(blob: Blob, name: string): Promise<Intake> {
+export async function intake(blob: Blob, name: string, whole = false): Promise<Intake> {
   const bitmap = await createImageBitmap(blob);
   try {
     const scale = Math.min(1, SOURCE / Math.max(bitmap.width, bitmap.height));
@@ -56,7 +57,7 @@ export async function intake(blob: Blob, name: string): Promise<Intake> {
     const actx = small.getContext('2d', { willReadFrequently: true })!;
     actx.drawImage(source, 0, 0, aw, ah);
     const pixels: Pixels = { width: aw, height: ah, data: actx.getImageData(0, 0, aw, ah).data };
-    const plan = planSplit(pixels);
+    const plan = whole ? keepWhole(pixels) : planSplit(pixels);
     const sheet = plan.parts.length > 1;
     const stem = name.replace(/\.[a-z0-9]+$/i, '') || 'picture';
     const addedAt = Date.now();

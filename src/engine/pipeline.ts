@@ -11,7 +11,13 @@ import { nestParts } from './nest';
 import { backStrip, clipRegionsToBack, coveredZone, fillEnclosedVoids, placeRods, silhouetteOfLayers, slabSilhouette } from './wallart';
 import { mountOnSlots, type SlotMount } from './slots';
 import { finishRodEnds, gluedEnds, placeThroughRods, throughRodWarnings, type ThroughRodPlacement } from './rods';
+import type { PlateStack } from '../paint/plates';
 import { LAYER_HARD_LIMIT, STOCK_SHEET_AREA } from '../defaults';
+
+/** A, B … Z, then AA, AB and on, for the pieces of one layer. */
+function letters(i: number): string {
+  return (i >= 26 ? letters(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26);
+}
 
 function makeLayers(sections: SectionRegion[][], thickness: number): SliceLayer[] {
   return sections.map((regions, layerIndex) => ({
@@ -19,7 +25,7 @@ function makeLayers(sections: SectionRegion[][], thickness: number): SliceLayer[
     z: (layerIndex + 0.5) * thickness,
     thickness,
     parts: regions.map((region, islandIndex): Part2D => {
-      const suffix = regions.length > 1 ? String.fromCharCode(65 + islandIndex) : '';
+      const suffix = regions.length > 1 ? letters(islandIndex) : '';
       return {
         id: `L${layerIndex + 1}${suffix || 'A'}`,
         layerIndex,
@@ -71,6 +77,8 @@ export async function runPipeline(input: {
   settings: ProjectSettings;
   mesh?: MeshModel | null;
   heightmap?: HeightmapData | null;
+  /** Layers already outlined, bottom to top, and the board they are glued to. */
+  plates?: PlateStack | null;
 }): Promise<PipelineResult> {
   const { settings } = input;
   const t = settings.materialThickness;
@@ -89,7 +97,11 @@ export async function runPipeline(input: {
   let backY = 0; // slabs: drawing y of the flat back edge
   let flatBack = true; // slabs: false when a model keeps its curved back
 
-  if (relief) {
+  if (input.plates) {
+    for (const layer of input.plates.layers) sections.push(layer.map(p => ({ outer: p.outer, holes: p.holes })));
+    achievedHeight = input.plates.height;
+    achievedDepth = sections.length * t;
+  } else if (relief) {
     if (!input.heightmap) throw new Error('Load a photo before generating relief slices.');
     const reliefDepth = settings.relief.depth;
     if (mode === 'slabs') {
@@ -291,6 +303,12 @@ export async function runPipeline(input: {
   });
 
   let rods: RodInfo[] = [];
+  if (input.plates && layers.length) {
+    // The board the layers are glued to, from the same sheet. It stands under layer 1.
+    const outer = input.plates.board;
+    layers.push({ index: layers.length, z: 0, thickness: t, parts: [{ id: 'BK1', layerIndex: layers.length, islandIndex: 0, label: 'BK', outer, structuralHoles: [], hollowCuts: [], dowels: [], sourceArea: area(outer), warnings: [], role: 'backer' }] });
+    achievedDepth += t;
+  }
   // Slabs are held one of two ways: tabs in a slotted backer board, or two rods through a back strip.
   const slotted = mode === 'slabs' && settings.wallArt.mount === 'slots';
   let slotMount: SlotMount | null = null;
@@ -340,7 +358,8 @@ export async function runPipeline(input: {
     }
     rods = placed.rods;
     warnings.push(...placed.warnings);
-  } else {
+  } else if (!input.plates) {
+    // Painted layers are glued: a pin would show, and most pieces are too small to take one.
     warnings.push(...placeDowels(layers, settings.dowelDiameter, settings.dowelEdgeClearance, settings.dowelBossDiameter, { hidePins: wallArt }));
   }
 
@@ -364,7 +383,8 @@ export async function runPipeline(input: {
     for (const part of layers[i].parts) {
       if (part.role === 'backer') { part.etch = buildEtch(part, part.label, settings.textHeight, settings.minTextHeight, part.keepSolid ? { zones: part.keepSolid } : {}); continue; }
       const totalText = `${part.label}/${sliceCount}`;
-      let zones: Polyline[] = coveredZone(part, layers[i + 1], 0.1);
+      // What comes after the top painted layer is the board, which lies under the stack and hides nothing.
+      let zones: Polyline[] = coveredZone(part, input.plates && i + 1 >= sliceCount ? undefined : layers[i + 1], 0.1);
       if (mode === 'slabs' && part.keepSolid) {
         // Prefer the covered part of the back strip, then the whole strip (only visible from above).
         const covered = zones.length ? intersectPolygons(zones, part.keepSolid) : [];

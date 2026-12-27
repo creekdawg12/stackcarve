@@ -58,6 +58,8 @@ export function SlicesPanel() {
   const setWall = (patch: Partial<typeof settings.wallArt>) => patchSettings({ wallArt: { ...settings.wallArt, ...patch } });
   const hardware = hardwareText(plan);
   const actual = plan.basis === 'actual';
+  // A painted portrait is glued up solid: nothing to hollow, nowhere to pin.
+  const painted = !!plan.cuts;
   // Slabs with gaps between them are held by rods through their bodies, not by glue.
   const spaced = mode === 'slabs' && settings.wallArt.mount !== 'slots' && settings.wallArt.slabGap > 0;
 
@@ -66,7 +68,7 @@ export function SlicesPanel() {
       <h2>{result ? (stale ? 'Last result' : 'What came out') : 'Not sliced yet'}</h2>
       {result
         ? <dl className="facts">
-          <div><dt>Pieces</dt><dd>{actual ? piecesText(plan) : `${result.layers.filter(l => l.parts.some(p => p.role !== 'backer')).length} ${plan.pieceWord}s`}{actual && plan.extraParts ? ` and a backer` : ''}</dd></div>
+          <div><dt>Pieces</dt><dd>{actual ? piecesText(plan) : `${result.layers.filter(l => l.parts.some(p => p.role !== 'backer')).length} ${plan.pieceWord}s`}{actual && plan.extraParts ? (painted ? ' and the board' : ' and a backer') : ''}</dd></div>
           {actual && <div><dt>Size</dt><dd>{sizeText(plan)}</dd></div>}
           {actual && <div><dt>Weight</dt><dd>{weightText(plan.weightLb)}</dd></div>}
           {actual && <div><dt>{hardware.label}</dt><dd>{hardware.value}{hardware.detail && <small>{hardware.detail}</small>}</dd></div>}
@@ -77,16 +79,16 @@ export function SlicesPanel() {
 
     <RodMap/>
 
-    <Disclosure title="Hollowing" summary={settings.hollowEnabled ? `on, ${settings.wallThickness} in walls` : 'off'}>
+    {!painted && <Disclosure title="Hollowing" summary={settings.hollowEnabled ? `on, ${settings.wallThickness} in walls` : 'off'}>
       <label className="toggle"><input type="checkbox" checked={settings.hollowEnabled} onChange={e => patchSettings({ hollowEnabled: e.target.checked })}/><span>Cut away the wood nobody will see</span></label>
       {mode === 'slabs' && settings.wallArt.slabGap > 0 && settings.hollowEnabled && <p className="hint">With gaps between slabs, hollow pockets show from the side.</p>}
       <NumberField label="Wall left standing" value={settings.wallThickness} min={0.05} onChange={n => patchSettings({ wallThickness: n })}/>
       <NumberField label="Glue overlap" hint="between neighbours" value={settings.overlapMargin} min={0} onChange={n => patchSettings({ overlapMargin: n })}/>
       <NumberField label={mode === 'terraced' ? 'Solid layers at the wall' : 'Solid layers at the bottom'} value={settings.bottomSolidCaps} min={0} step={1} suffix="" onChange={n => patchSettings({ bottomSolidCaps: Math.round(n) })}/>
       <NumberField label={mode === 'terraced' ? 'Solid layers at the front' : 'Solid layers at the top'} value={settings.topSolidCaps} min={0} step={1} suffix="" onChange={n => patchSettings({ topSolidCaps: Math.round(n) })}/>
-    </Disclosure>
+    </Disclosure>}
 
-    {mode === 'slabs' && settings.wallArt.mount === 'slots'
+    {painted ? null : mode === 'slabs' && settings.wallArt.mount === 'slots'
       ? <Disclosure title="Backer and tabs" summary={`${fraction(settings.wallArt.tabLength)} in tabs, ${fraction(settings.wallArt.bitDiameter)} in bit`}>
         <NumberField label="Tab length" hint="along the fin" value={settings.wallArt.tabLength} min={0.5} step={0.25} onChange={n => setWall({ tabLength: Math.max(0.5, n) })}/>
         <NumberField label="Rows no further apart than" hint="more rows hold a fin straighter" value={settings.wallArt.tabRowSpacing} min={2} step={1} onChange={n => setWall({ tabRowSpacing: Math.max(2, n) })}/>

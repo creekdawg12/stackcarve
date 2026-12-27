@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { usePlan } from '../plan/PlanContext';
+import { usePaint } from '../paint/PaintContext';
+import { artUrl } from '../paint/draw';
 import { compareRows, effectiveMode, fraction, type CompareKind, type Plan } from '../plan/plan';
 import { renderFrontPreview, sectionProfile } from '../plan/preview';
 import { basisLabel, feetText, hardwareText, num, piecesText, rangeText, stockLabel, weightText } from '../plan/format';
@@ -30,8 +32,13 @@ interface Picture { url: string; widthIn: number; heightIn: number }
 function usePicture(): Picture | null {
   const { settings } = useStore();
   const { field } = usePlan();
-  const preview = useMemo(() => renderFrontPreview(settings, field), [settings, field]);
+  const paint = usePaint();
+  const { ramp, backer } = settings.paint, art = paint.planned;
+  // A painted portrait is shown painted, board and all.
+  const painted = useMemo(() => art ? { url: artUrl(art, { ramp, backer }, 720), widthIn: art.stack.width, heightIn: art.stack.height } : null, [art, ramp, backer]);
+  const preview = useMemo(() => art ? null : renderFrontPreview(settings, field), [art, settings, field]);
   return useMemo(() => {
+    if (painted) return painted;
     if (!preview || typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas');
     canvas.width = preview.width; canvas.height = preview.height;
@@ -41,7 +48,7 @@ function usePicture(): Picture | null {
     image.data.set(preview.rgba);
     ctx.putImageData(image, 0, 0);
     return { url: canvas.toDataURL('image/png'), widthIn: preview.widthIn, heightIn: preview.heightIn };
-  }, [preview]);
+  }, [painted, preview]);
 }
 
 /** Front and side views to one scale, with the piece drawn the way the chosen style will cut it. */
@@ -56,8 +63,10 @@ function Drawing({ plan, picture }: { plan: Plan; picture: Picture | null }) {
   // Lay both views out in one box at one scale, leaving room for the dimension lines.
   const VW = 640, VH = 540, left = 58, top = 34, bottom = 52, right = 24;
   const w = preview.widthIn, h = preview.heightIn;
-  // Fins in a slotted backer stand on the board, so the side view draws it against the wall.
-  const board = plan.hardware.kind === 'slots' ? plan.thickness : 0;
+  // Fins in a slotted backer stand on the board, and painted layers are glued to theirs, so the side view draws it against the wall.
+  const board = plan.hardware.kind === 'slots' || field.stack ? plan.thickness : 0;
+  // That board is the whole picture; the layers on it start lower down.
+  const drop = field.stack ? field.box.y0 / field.rows * h : 0;
   // Dimension the depth the plan states, so the drawing and the quantities agree.
   const d = section ? Math.max(section.depthIn + board, plan.size.depth, 0.01) : 0;
   const between = section ? 64 : 0;
@@ -81,7 +90,7 @@ function Drawing({ plan, picture }: { plan: Plan; picture: Picture | null }) {
       <rect className="wall" x={sx - 10} y={y0 - 4} width="10" height={fh + 8} fill="url(#wall-hatch)"/>
       <line className="wall-face" x1={sx} y1={y0 - 4} x2={sx} y2={y0 + fh + 4}/>
       {board > 0 && <rect className="profile backer" x={sx} y={y0} width={board * scale} height={fh}/>}
-      {section.bands.map((b, i) => <rect key={i} className={stacked ? 'profile slab' : 'profile'} x={sx + board * scale} y={y0 + b.top * scale} width={b.depth * scale} height={Math.max(0.6, (b.bottom - b.top) * scale + (stacked ? 0 : 0.6))}/>)}
+      {section.bands.map((b, i) => <rect key={i} className={stacked ? 'profile slab' : 'profile'} x={sx + board * scale} y={y0 + (drop + b.top) * scale} width={b.depth * scale} height={Math.max(0.6, (b.bottom - b.top) * scale + (stacked ? 0 : 0.6))}/>)}
       <Dim x1={sx} y1={y0 + fh + 18} x2={sx + sd} y2={y0 + fh + 18} label={`${num(d, 2)} in`}/>
     </g>}
   </svg>;
@@ -124,7 +133,7 @@ function Quantities({ plan }: { plan: Plan }) {
   const estimate = plan.basis !== 'actual';
   const sheetSize = `${settings.sheetWidth} × ${settings.sheetHeight} in`;
   const rows: { label: string; value: string; detail?: string }[] = [
-    { label: 'Pieces', value: piecesText(plan), detail: `${stockLabel(settings)}${plan.gap > 0 ? `, ${fraction(plan.gap)} in gaps` : ''}${plan.extraParts ? (plan.hardware.kind === 'slots' ? ', plus the slotted backer' : ', plus a backer plate') : ''}` },
+    { label: 'Pieces', value: piecesText(plan), detail: `${stockLabel(settings)}${plan.gap > 0 ? `, ${fraction(plan.gap)} in gaps` : ''}${plan.extraParts ? (plan.hardware.kind === 'slots' ? ', plus the slotted backer' : plan.mode === 'terraced' ? ', plus the board' : ', plus a backer plate') : ''}` },
     { label: 'Finished size', value: `${num(plan.size.width)} × ${num(plan.size.height)} in`, detail: plan.mode === 'statue' ? `${num(plan.size.depth)} in deep` : `${num(plan.size.depth, 2)} in off the wall` },
     { label: 'Sheets to cut', value: rangeText(plan.sheets), detail: estimate && plan.sheets.high === 1 ? `${sheetSize}, about ${Math.max(5, Math.round(plan.sheetLoad * 20) * 5)}% of one` : sheetSize },
     { label: 'Stock to buy', value: `${rangeText(plan.stock)} × 4×8`, detail: plan.cost != null ? `about $${Math.round(plan.cost)}` : undefined },
@@ -145,8 +154,9 @@ function Compare() {
   const { field, plan } = usePlan();
   const slabs = effectiveMode(settings) === 'slabs';
   const [kind, setKind] = useState<CompareKind>('thickness');
-  // A wave wall is not lined up against the other styles: it is a different piece at its own size.
-  const apart = styleOf(settings) === 'wavewall';
+  // A wave wall or a painted portrait is not lined up against the other styles: each is a different piece at its own size.
+  const apart = !!STYLES.find(s => s.id === styleOf(settings))?.apart;
+  const painted = styleOf(settings) === 'painted';
   const active: CompareKind = (kind === 'gap' && !slabs) || (kind === 'style' && apart) ? 'thickness' : kind;
   const rows = useMemo(() => compareRows(active, settings, field).map(r =>
     // Once generated, the row in use shows what actually came out rather than its estimate.
@@ -171,7 +181,7 @@ function Compare() {
         </tr>)}
       </tbody>
     </table>
-    <p className="sheet-hint">Tap a row to use it. {active === 'thickness' ? 'Thinner stock shows more detail and takes more pieces.' : active === 'gap' ? 'Wider gaps use less wood and show more wall.' : 'Each style at the size and stock above.'}</p>
+    <p className="sheet-hint">Tap a row to use it. {active === 'thickness' ? (painted ? 'The layers stay the same; thicker stock makes a deeper, heavier piece.' : 'Thinner stock shows more detail and takes more pieces.') : active === 'gap' ? 'Wider gaps use less wood and show more wall.' : 'Each style at the size and stock above.'}</p>
   </div>;
 }
 

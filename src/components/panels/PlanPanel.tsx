@@ -6,6 +6,7 @@ import { usePlan } from '../../plan/PlanContext';
 import { effectiveMode } from '../../plan/plan';
 import { num } from '../../plan/format';
 import { DEPTH_CHOICES, depthFor, spacedDepth, styleOf } from '../../presets';
+import { PAINT_SHAPES } from '../../paint/ramps';
 import { MATERIALS, SHEET_PRESETS, THICKNESS_PRESETS } from '../../defaults';
 import type { MaterialId } from '../../types';
 import { NumberField } from '../NumberField';
@@ -28,7 +29,7 @@ export function PlanPanel() {
   const t = settings.materialThickness;
   const sheetPreset = SHEET_PRESETS.find(p => near(p.width, settings.sheetWidth) && near(p.height, settings.sheetHeight));
   const rough = plan.basis === 'typical';
-  const wave = style === 'wavewall';
+  const wave = style === 'wavewall', painted = style === 'painted';
   const r = settings.relief;
   const finsUp = settings.wallArt.slabDirection === 'vertical';
   const pattern = wavePatternInfo(r.wavePattern);
@@ -47,7 +48,7 @@ export function PlanPanel() {
     <section className="group">
       <h2>What are you making?</h2>
       <StylePicker value={style} onChange={setStyle}/>
-      {!wave && <Row label="Made from">
+      {!wave && !painted && <Row label="Made from">
         <Segmented label="Made from" value={photo ? 'photo' : 'model'} onChange={setSource}
           options={[{ value: 'photo', label: 'A photo', disabled: style === 'statue', title: style === 'statue' ? 'A statue needs a 3D model' : undefined }, { value: 'model', label: 'A 3D model' }]}/>
       </Row>}
@@ -61,6 +62,17 @@ export function PlanPanel() {
           <NumberField label="Panel height" hint={finsUp ? 'the fins are this long' : 'edge to edge of the backer'} value={r.panelHeight} min={4} onChange={n => setRelief({ panelHeight: n })}/>
           <NumberField label="Deepest fin" hint="off the backer" value={r.depth} min={0.5} onChange={n => setRelief({ depth: Math.max(n, r.baseDepth + 0.25), depthAuto: false })}/>
           <NumberField label="Shallowest fin" hint="in the troughs" value={r.baseDepth} min={0.5} step={0.125} onChange={n => setRelief({ baseDepth: Math.min(Math.max(0.5, n), r.depth - 0.25) })}/>
+        </>
+        : painted
+        ? <>
+          <Row label="Board">
+            <Segmented label="Board" value={settings.paint.shape} onChange={shape => dispatch({ type: 'paint', value: { shape } })} options={PAINT_SHAPES}/>
+          </Row>
+          <NumberField label={settings.paint.shape === 'circle' ? 'Across' : 'Width'} hint="edge to edge of the board" value={r.finishedWidth} min={4} onChange={n => setRelief({ finishedWidth: n })}/>
+          {settings.paint.shape === 'tall' && <Readout label="Height" value={`${num(plan.size.height)} in`}/>}
+          <NumberField label="Layers" hint="on top of the board" value={settings.paint.layers} min={4} max={24} step={1} suffix="" onChange={n => dispatch({ type: 'paint', value: { layers: Math.round(n) } })}/>
+          <Readout label="Depth off the wall" hint="layers and board" value={`${num((settings.paint.layers + 1) * t, 3)} in`}/>
+          <button type="button" className="btn wide" onClick={() => dispatch({ type: 'step', value: 'source' })}>{reliefBase ? 'Frame it and choose the paint' : 'Add a photo and choose the paint'}</button>
         </>
         : photo
         ? <>

@@ -755,3 +755,69 @@ a.btn { text-decoration: none; }
 .scan-studio .group-head h2 { font-family: var(--font-tight); font-size: 23px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scan-view { position: relative; width: 100%; height: min(60vh, 560px); border-radius: 10px; overflow: hidden; background: #f2efe9; touch-action: none; }
 .scan-view canvas { display: block; width: 100%; height: 100%; }
+
+/* ---------- Painted portrait: the Design step ---------- */
+.paint-design { display: grid; gap: 18px; padding: 14px; align-items: start; }
+.paint-hero { display: grid; gap: 10px; min-width: 0; }
+.paint-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.paint-view { position: relative; width: 100%; overflow: hidden; border-radius: 10px; background: var(--wall); }
+.paint-view > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.paint-hero figcaption { font-size: 13.5px; color: var(--text-2); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.paint-hero figcaption b { color: var(--text); font-weight: 600; }
+.paint-problem { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; color: var(--ink); text-align: center; }
+/* The photo under an outline that stays put: what falls outside it is dimmed, not hidden. */
+.photo-view { background: #0d1012; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.photo-view.brushing { cursor: crosshair; }
+.photo-view:active:not(.brushing) { cursor: grabbing; }
+.photo-view:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.photo-view > img, .photo-view > canvas { position: absolute; inset: auto; max-width: none; pointer-events: none; }
+.piece-outline { position: absolute; left: 50%; top: 50%; aspect-ratio: 1; transform: translate(-50%, -50%); box-shadow: 0 0 0 200vmax #0d1012a6, inset 0 0 0 1.5px #ffffffd9; pointer-events: none; }
+.piece-outline.circle { border-radius: 50%; }
+.piece-outline.tall { aspect-ratio: 4 / 5; }
+/* Small enough to sit in the corner a round board leaves free; out of the way while a brush is down. */
+.paint-inset { position: absolute; right: 6px; bottom: 6px; width: 20%; border-radius: 8px; overflow: hidden; background: var(--wall); box-shadow: 0 2px 12px #000a; pointer-events: none; transition: opacity .15s; }
+.photo-view:active .paint-inset { opacity: .2; }
+.paint-inset canvas { display: block; width: 100%; height: auto; }
+.paint-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.slide { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 13.5px; color: var(--text-2); }
+.slide input { width: 130px; accent-color: var(--amber); }
+.paint-side { display: grid; gap: 18px; min-width: 0; }
+.add-photo { border-color: var(--amber); }
+.add-photo h2 { font-size: 16px; font-weight: 600; }
+.add-photo .shots { margin: 8px 0 6px; }
+.mix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 4px; }
+.mix-label { font-size: 13px; color: var(--text-3); }
+.mix-row { display: flex; gap: 4px; }
+.mix input { width: 38px; height: 38px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: none; cursor: pointer; overflow: hidden; }
+.mix input::-webkit-color-swatch-wrapper { padding: 0; }
+.mix input::-webkit-color-swatch { border: 0; }
+.mix input::-moz-color-swatch { border: 0; }
+.tunes { display: grid; gap: 12px; }
+.tunes h2 { margin-bottom: 0; }
+.tune { display: grid; gap: 2px; }
+.tune-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-weight: 500; }
+.tune-head b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tune input { width: 100%; height: 26px; margin: 0; accent-color: var(--amber); }
+.tune small { font-size: 12.5px; color: var(--text-3); line-height: 1.3; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; }
+.shot { position: relative; width: 84px; height: 84px; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; }
+.shot.on { border-color: var(--amber); }
+.shot > button:first-child { width: 100%; height: 100%; padding: 0; border: 0; background: none; }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shot-off { position: absolute; right: 2px; top: 2px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: #171b1ecc; color: var(--text); font-size: 16px; line-height: 1; }
+@container (min-width: 900px) {
+  .paint-design { grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr); }
+  .paint-hero { position: sticky; top: 14px; }
+  .paint-side .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* On a phone the picture alone stays in sight, on a strip of wall, while the sliders under it move. */
+@container (max-width: 619px) {
+  .paint-design { padding: 0 0 14px; gap: 12px; }
+  .paint-hero { display: contents; }
+  .paint-bar, .paint-hero figcaption, .paint-tools, .paint-hero > .hint, .paint-side { margin: 0 14px; }
+  .paint-bar { margin-top: 10px; }
+  .paint-view:not(.photo-view) { position: sticky; top: 0; z-index: 3; height: min(100vw, 40vh); height: min(100vw, 40svh); aspect-ratio: auto !important; border-radius: 0; box-shadow: 0 4px 14px #0006; }
+  .paint-view:not(.photo-view) > canvas { object-fit: contain; }
+  .photo-view { justify-self: center; width: min(100% - 28px, 54vh); }
+  .paint-side .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+}

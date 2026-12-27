@@ -1,4 +1,5 @@
 import type { MaterialId, ProjectSettings } from './types';
+import { PAINT_DEFAULTS } from './paint/ramps';
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
   units: 'in',
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   nestInCutouts: true,
   relief: {
     source: 'depth',
+    layering: 'depth',
     invert: false,
     blackPoint: 0,
     whitePoint: 1,
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
     waveSeed: 1,
     subjectStep: 0.1
   },
+  paint: PAINT_DEFAULTS,
   ai: {
     provider: 'meshy',
     proxyUrl: '',

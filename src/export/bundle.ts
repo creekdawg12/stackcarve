@@ -22,8 +22,8 @@ export async function exportAll(name: string, result: PipelineResult, settings: 
   const plan = actualPlan(result, settings);
   const notes = [
     `StackCarve assembly notes: ${name}`,
-    `Mode: ${result.buildMode}`,
-    `Pieces: ${pieces} ${result.buildMode === 'slabs' ? 'slabs' : 'layers'} of ${settings.materialThickness} in stock`,
+    `Mode: ${result.painted ? 'painted portrait' : result.buildMode}`,
+    `Pieces: ${pieces} ${result.buildMode === 'slabs' ? 'slabs' : 'layers'}${result.painted ? ` (${result.painted.pieces} pieces) and a board` : ''} of ${settings.materialThickness} in stock`,
     `Finished size: ${plan.size.width.toFixed(2)} in wide, ${plan.size.height.toFixed(2)} in tall, ${plan.size.depth.toFixed(2)} in ${result.buildMode === 'statue' ? 'deep' : 'off the wall'}`,
     `Sheets: ${result.sheets.length} × ${settings.sheetWidth} × ${settings.sheetHeight} in (${result.stockSheets} four-by-eight stock sheets)`,
     `Weight: about ${plan.weightLb.toFixed(1)} lb. Cut line: ${((plan.cutLength ?? 0) / 12).toFixed(0)} ft per pass.`,
@@ -41,6 +41,8 @@ export async function exportAll(name: string, result: PipelineResult, settings: 
     if (gap > 1e-6) notes.push(`Slabs are spaced ${gap.toFixed(3)} in apart. Slide one spacer sleeve (inner diameter to suit the rod, ${gap.toFixed(3)} in long) onto each rod between neighbouring slabs. Spacer totals: ${result.rods.map(r => `${r.columnId} × ${r.spacerCount}`).join(', ') || 'none'}.`);
     for (const r of result.rods) notes.push(`Rod ${r.columnId}: x = ${r.x.toFixed(3)} in in slab coordinates, ${r.offBack.toFixed(3)} in off the back edge, hole Ø ${r.holeDiameter.toFixed(3)} in, runs through slabs ${r.fromLayer + 1} to ${r.toLayer + 1}, cut ${r.length.toFixed(2)} in long.`);
     if (!result.rods.length) notes.push('No rods fit: glue slabs by eye against the back edge.');
+  } else if (result.painted) {
+    notes.push('Layer 1 is glued to the board (BK) and each layer to the one below it. There are no pins.');
   } else if (result.buildMode === 'terraced') {
     notes.push('Layer 1 goes against the wall. Pins are short dowels (two thicknesses long) pressed into the matching holes of neighbouring layers.');
   } else {
