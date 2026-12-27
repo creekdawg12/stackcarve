@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Axis } from '../types';
+import type { PlateStack } from '../paint/plates';
+import type { LevelMap } from '../paint/tone';
 
 /**
  * The subject seen from the front, on a square grid: where it is and how far each point sits
@@ -31,6 +33,10 @@ export interface FrontField {
   maxBehind: number;
   /** Mesh only: enclosed volume in cubic cells, 0 when the mesh is open or inside out. */
   volume: number;
+  /** Painted portrait only: the plates themselves, for exact areas and pieces. The grid then covers the whole board. */
+  stack?: PlateStack;
+  /** Painted portrait only: drawn from the sample, or from a plain shape while a photo is being read, so its numbers are only typical. */
+  typical?: 'sample' | 'plain';
 }
 
 function boxOf(inside: Uint8Array, cols: number, rows: number) {
@@ -83,6 +89,25 @@ export function fieldFromHeightmap(map: { values: ArrayLike<number>; width: numb
     ? { width: (px1 - px0 + 1) / stride, height: (py1 - py0 + 1) / stride }
     : { width: cols, height: rows };
   return { kind: 'photo', cols, rows, behind, behindBack: null, inside, box, span: spanCells, maxBehind, volume: 0, ...(map.panel ? { panel: true } : {}) };
+}
+
+/** Field from a painted portrait: the whole board, each cell as high as the highest plate there. */
+export function fieldFromPlates(map: LevelMap, stack: PlateStack, typical?: FrontField['typical'], maxCells = 240): FrontField {
+  const w = map.width - 2 * map.margin, h = map.height - 2 * map.margin, stride = Math.max(1, Math.ceil(Math.max(w, h) / maxCells));
+  const cols = Math.floor(w / stride), rows = Math.floor(h / stride), behind = new Float32Array(cols * rows).fill(1), inside = new Uint8Array(cols * rows);
+  const top = Math.max(1, map.layers - 1);
+  let maxBehind = 0;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const level = map.levels[(map.margin + Math.floor((y + 0.5) * h / rows)) * map.width + map.margin + Math.floor((x + 0.5) * w / cols)];
+    if (!level) continue;
+    const i = y * cols + x;
+    inside[i] = 1;
+    // A hair over the step, so rounding never drops a cell to the layer below.
+    behind[i] = 1 - Math.min(1, (level - 0.99) / top);
+    if (behind[i] > maxBehind) maxBehind = behind[i];
+  }
+  const box = boxOf(inside, cols, rows);
+  return { kind: 'photo', cols, rows, behind, behindBack: null, inside, box, span: { width: box.x1 - box.x0 + 1, height: box.y1 - box.y0 + 1 }, maxBehind, volume: 0, stack, ...(typical ? { typical } : {}) };
 }
 
 /** How a model is looked at: wall art from in front (+Z), statues from the side with the slice axis up. */

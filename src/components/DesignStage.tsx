@@ -15,6 +15,8 @@ import { downloadBlob } from '../utils/files';
 import { useNextAction } from './nextAction';
 import { PhotoWorkbench } from './PhotoWorkbench';
 import { PanelDesign } from './PanelDesign';
+import { PaintDesign } from './PaintDesign';
+import { styleOf } from '../presets';
 import { ScanStudio } from './ScanStudio';
 import { PreviewCanvas } from './PreviewCanvas';
 import { Disclosure, Row, Segmented, useNarrow } from './ui';
@@ -316,6 +318,9 @@ export function DesignStage() {
   };
 
   if (d.scan) return <div className="design-stage"><ScanStudio/></div>;
+
+  // A painted portrait shows the photo as it will come out painted, a sample until there is one.
+  if (styleOf(settings) === 'painted') return <div className="design-stage paint-stage"><PaintDesign/></div>;
 
   // A whole panel of fins: how it will look, the looks to start from and a subject, then the tray.
   if (panel) {

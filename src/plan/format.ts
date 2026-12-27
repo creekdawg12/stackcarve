@@ -13,7 +13,7 @@ export function rangeText(r: SheetRange): string {
 }
 
 export function piecesText(plan: Plan): string {
-  return plural(plan.pieces, plan.pieceWord);
+  return plural(plan.pieces, plan.pieceWord) + (plan.cuts?.pieces ? `, ${plural(plan.cuts.pieces, 'piece')}` : '');
 }
 
 /** Width × height × depth, in the order you would measure the piece on the wall. */
@@ -45,6 +45,7 @@ export function basisLabel(plan: Plan): string {
 /** The hardware line of the quantities table. */
 export function hardwareText(plan: Plan): { label: string; value: string; detail?: string } {
   const h = plan.hardware;
+  if (plan.cuts) return { label: 'Held by', value: 'glue', detail: 'Each layer on the one below, the first on the board' };
   if (h.kind === 'slots') {
     if (!h.boards) return { label: 'Backer', value: 'none' };
     return { label: 'Backer', value: h.boards === 1 ? '1 slotted board' : `${h.boards} slotted boards`, detail: `${h.rows} rows of slots, ${h.tabs} tabs, no rods` };

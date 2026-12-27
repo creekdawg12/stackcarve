@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { centroid, circlePolyline, transformPolyline } from '../geometry/polygon';
+import { bounds, centroid, circlePolyline, transformPolyline } from '../geometry/polygon';
 import { sheetToDxf } from '../export/dxf';
 import { sheetToSvg } from '../export/svg';
 import { downloadBlob } from '../utils/files';
@@ -48,7 +48,7 @@ export function SheetsView() {
             </g>;
           })}
         </g>
-        {sheet.placements.map(pl=>{const part=parts.find(p=>p.id===pl.partId)!;const c=transformPolyline([centroid(part.outer)],pl.x,pl.y,pl.rotation)[0];return <text key={`t-${part.id}`} x={c.x} y={sheet.height-c.y} className="sheet-label">{part.label}</text>})}
+        {sheet.placements.map(pl=>{const part=parts.find(p=>p.id===pl.partId)!;const c=transformPolyline([centroid(part.outer)],pl.x,pl.y,pl.rotation)[0];const b=bounds(part.outer),room=Math.min(b.width,b.height);return <text key={`t-${part.id}`} x={c.x} y={sheet.height-c.y} className="sheet-label" style={room<1.4?{fontSize:Math.max(0.3,room*0.75)}:undefined}>{part.label}</text>})}
       </svg>
     </div>
     <div className="sheet-stats"><span>{plural(sheet.placements.length,'part')} on this sheet</span><span>{(sheet.utilization*100).toFixed(0)}% of it used</span><span>Red cuts out, blue cuts inside, green drills, purple etches</span></div>

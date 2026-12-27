@@ -1,7 +1,10 @@
 import type { BuildMode, PipelineResult, ProjectSettings } from '../types';
 import { LAYER_HARD_LIMIT, LAYER_SOFT_LIMIT, MATERIALS, STOCK_SHEET_AREA, THICKNESS_PRESETS } from '../defaults';
 import { area, bounds } from '../geometry/polygon';
-import { STYLES, spacedDepth, styleOf } from '../presets';
+import { STYLES, paintedDepth, spacedDepth, styleOf } from '../presets';
+import { boardOutline, DIME } from '../paint/plates';
+import { standIn } from '../paint/standin';
+import { shapeRatio } from '../paint/tone';
 import { stackLayout } from './cut';
 import { backerBoards, slotGeometry, slotRows } from '../engine/slots';
 import { slotBorder } from '../relief/slabs';
@@ -32,6 +35,8 @@ export interface Plan {
   blank: boolean;
   /** Slices that will actually be cut (empty ends dropped, backer plate not counted). */
   pieces: number;
+  /** Painted portraits: how many separate pieces the layers come to, none until there is a picture to count, and how many of those are smaller than a dime. */
+  cuts?: { pieces: number; small: number };
   /** Backer plates and other parts that are not slices. */
   extraParts: number;
   thickness: number;
@@ -102,9 +107,11 @@ export function resolveField(settings: ProjectSettings, field: FrontField): Reso
   let span = field.span;
 
   if (photo) {
-    const bySubject = settings.relief.sizeTo === 'subject' || field.kind !== 'photo';
+    // A painted portrait is sized by its board, which its grid covers edge to edge.
+    const painted = styleOf(settings) === 'painted';
+    const bySubject = !painted && (settings.relief.sizeTo === 'subject' || field.kind !== 'photo');
     cell = settings.relief.finishedWidth / Math.max(1, bySubject ? field.span.width : field.cols);
-    keep = settings.relief.depth;
+    keep = painted ? paintedDepth(settings) : settings.relief.depth;
     const base = mode === 'slabs' ? Math.min(settings.relief.baseDepth, keep) : 0;
     // A mesh field standing in for a photo (not a real case) still reads as fractions of its own depth.
     const norm = field.kind === 'mesh' ? Math.max(1e-6, field.maxBehind) : 1;
@@ -417,8 +424,45 @@ function stockOf(sheets: number, settings: ProjectSettings) {
   return Math.ceil((sheets * settings.sheetWidth * settings.sheetHeight) / STOCK_SHEET_AREA - 1e-9);
 }
 
+/** Two rounds too wide to lie side by side often still fit one sheet corner to corner, and the nester finds that. Count each such pair as one. */
+function roundsInPairs(pieces: Piece[], settings: ProjectSettings): Piece[] {
+  if (settings.paint.shape !== 'circle') return pieces;
+  const w = settings.sheetWidth - 2 * settings.sheetEdgeMargin, h = settings.sheetHeight - 2 * settings.sheetEdgeMargin, wide = (p: Piece) => p.short > Math.min(w, h) / 2;
+  const big = pieces.filter(wide), d = big.reduce((m, p) => Math.max(m, p.long), 0);
+  if (d > Math.min(w, h) || Math.hypot(w - d, h - d) < d + settings.partGap) return pieces;
+  return [...pieces.filter(p => !wide(p)), ...big.filter((_, i) => i % 2 === 0)];
+}
+
+/** Plan for a painted portrait, off the plates themselves: only how they nest is still an estimate. */
+function paintedPlan(settings: ProjectSettings, field: FrontField): Plan {
+  const t = settings.materialThickness, width = settings.relief.finishedWidth, height = width * shapeRatio(settings.paint.shape);
+  const board: Piece = { area: area(boardOutline(settings.paint.shape, width, height)), long: Math.max(width, height), short: Math.min(width, height) };
+  // With no picture to go by, a plain head and shoulders gives the areas, but its pieces are not worth counting.
+  const stack = field.stack ?? standIn(settings.paint, width, t).stack, counted = !!field.stack && field.typical !== 'plain';
+  // Asked about another width, the same picture is taken larger or smaller.
+  const k = width / stack.width, every = stack.layers.flat(), layers = stack.layers.filter(l => l.length).length;
+  const pieces = every.map((p): Piece => { const b = bounds(p.outer); return { area: area(p.outer) * k * k, net: p.area * k * k, long: Math.max(b.width, b.height) * k, short: Math.min(b.width, b.height) * k }; });
+  const all = [...pieces, board], partArea = all.reduce((s, p) => s + p.area, 0), netArea = all.reduce((s, p) => s + (p.net ?? p.area), 0);
+  const { sheets, load, fits, largest } = sheetRange(partArea, roundsInPairs(all, settings), settings, false);
+  const stock = { low: stockOf(sheets.low, settings), likely: stockOf(sheets.likely, settings), high: stockOf(sheets.high, settings) };
+  const density = MATERIALS[settings.plan.material]?.density ?? MATERIALS.mdf.density;
+  return {
+    basis: field.typical || !field.stack ? 'typical' : 'source',
+    mode: 'terraced', photo: true, pieceWord: 'layer', blank: false,
+    pieces: layers, cuts: counted ? { pieces: every.length, small: every.filter(p => p.area * k * k < DIME).length } : { pieces: 0, small: 0 }, extraParts: 1, thickness: t, gap: 0, pitch: t,
+    // The layers, on a board from the same sheet.
+    size: { width, height, depth: (layers + 1) * t }, partArea, largest, fitsSheet: fits,
+    sheets, sheetLoad: load, stock,
+    hardware: { kind: 'pins', count: 0, length: 0, longest: 0, diameter: settings.dowelDiameter },
+    weightLb: netArea * t * density / 1728,
+    cost: settings.plan.sheetPrice != null ? stock.likely * settings.plan.sheetPrice : null,
+    cutLength: null
+  };
+}
+
 /** Plan from the brief and a front view of the subject, before anything is generated. */
 export function estimatePlan(settings: ProjectSettings, field: FrontField): Plan {
+  if (styleOf(settings) === 'painted') return paintedPlan(settings, field);
   const r = resolveField(settings, field);
   const { mode, photo } = r;
   const t = settings.materialThickness;
@@ -476,7 +520,8 @@ export function actualPlan(result: PipelineResult, settings: ProjectSettings): P
     const b = bounds(p.outer);
     const long = Math.max(b.width, b.height), short = Math.min(b.width, b.height);
     if (!largest || long * short > largest.long * largest.short) largest = { long, short };
-    if (p.role !== 'backer') { minX = Math.min(minX, b.minX); maxX = Math.max(maxX, b.maxX); minY = Math.min(minY, b.minY); maxY = Math.max(maxY, b.maxY); }
+    // Layers glued to a board are as big as the board; slabs are drawn end on, so there it does not count.
+    if (p.role !== 'backer' || mode === 'terraced') { minX = Math.min(minX, b.minX); maxX = Math.max(maxX, b.maxX); minY = Math.min(minY, b.minY); maxY = Math.max(maxY, b.maxY); }
   }
   const spanX = Number.isFinite(minX) ? maxX - minX : 0, spanY = Number.isFinite(minY) ? maxY - minY : 0;
   // Drawing frames differ by mode: terraced parts lie in the wall plane; slabs are drawn length by depth.
@@ -504,6 +549,7 @@ export function actualPlan(result: PipelineResult, settings: ProjectSettings): P
   return {
     basis: 'actual', mode, photo: settings.inputMode === 'relief', pieceWord: pieceWordFor(settings, mode), blank: false,
     pieces: slices.length, extraParts: parts.filter(p => p.role === 'backer').length, thickness: t, gap, pitch: result.pitch,
+    ...(result.painted ? { cuts: { pieces: result.painted.pieces, small: parts.filter(p => p.role !== 'backer' && area(p.outer) - p.structuralHoles.reduce((s, h) => s + area(h), 0) < DIME).length } } : {}),
     size, partArea, largest,
     fitsSheet: true,
     sheets, sheetLoad: partArea / Math.max(1, innerW * innerH * 0.6), stock, hardware,
@@ -648,6 +694,15 @@ export function planNotes(plan: Plan, settings: ProjectSettings, field: FrontFie
   if (spaced && plan.photo && settings.relief.field === 'none' && plan.size.width > 0 && settings.relief.depth < 0.3 * plan.size.width - 1e-6) {
     const deep = Math.max(0.5, Math.round(plan.size.width * 0.5 * 4) / 4);
     notes.push({ level: 'info', text: `This is a low relief: ${fmt(settings.relief.depth, 2)} in deep on a ${fmt(plan.size.width)} in piece. Slabs standing apart read best with depth, the way a sliced head does.`, fixes: [{ label: `Make it ${fmt(deep, 2)} in deep`, patch: { relief: { ...settings.relief, depth: deep, depthAuto: false } } }] });
+  }
+
+  // 7. A painted portrait's smallest pieces are the slow ones to cut and to place.
+  if (plan.cuts && plan.cuts.small > 0 && plan.basis !== 'typical') {
+    const bigger = Math.min(1.5, Math.round((settings.paint.smallest + 0.25) * 20) / 20);
+    notes.push({
+      level: 'info', text: `${plan.cuts.small} of the ${plan.cuts.pieces} pieces ${plan.cuts.small === 1 ? 'is' : 'are'} smaller than a dime. They sharpen the eyes and mouth, but are fiddly to hold down and to place.`,
+      ...(bigger > settings.paint.smallest ? { fixes: [{ label: `Leave out pieces under ${fmt(bigger, 2)} in`, patch: { paint: { ...settings.paint, smallest: bigger } } }] } : {})
+    });
   }
 
   if (plan.basis === 'typical') {

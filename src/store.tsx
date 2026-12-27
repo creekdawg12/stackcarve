@@ -14,13 +14,15 @@ interface State {
   reliefBase: ReliefBase | null;
   /** Cutout mask at the base's size, 0 = background. Null = no mask (use the threshold). */
   mask: Uint8Array | null;
+  /** A painted portrait's marks at the base's size: what is held low, and where fine detail stays. Null = not made yet. */
+  marks: Uint8Array | null;
   result: PipelineResult | null;
   selectedLayer: number;
   selectedPartId: string | null;
   busy: string | null;
   progress: number;
   status: string;
-  /** True when AI depth or a mask exists that has not been written to a project file yet. */
+  /** True when AI depth, a mask or marks made by hand exist that have not been written to a project file yet. */
   unsavedAi: boolean;
   /** True when settings changed after the result was generated; the result stays on screen until regenerated. */
   stale: boolean;
@@ -32,10 +34,15 @@ type Action =
   | { type: 'settings'; value: Partial<ProjectSettings> }
   /** Merge into the photo settings as they are now, safe to call after an await. */
   | { type: 'relief'; value: Partial<ProjectSettings['relief']> }
+  /** The same for the painted portrait's settings. */
+  | { type: 'paint'; value: Partial<ProjectSettings['paint']> }
   | { type: 'source'; asset: SourceAsset | null; mesh?: MeshModel | null }
   | { type: 'mesh'; mesh: MeshModel | null }
-  | { type: 'reliefBase'; base: ReliefBase | null; mask?: Uint8Array | null }
-  | { type: 'mask'; mask: Uint8Array | null }
+  /** A base that comes with a mask brings its own marks too, or none. */
+  | { type: 'reliefBase'; base: ReliefBase | null; mask?: Uint8Array | null; marks?: Uint8Array | null }
+  /** Quiet: made by the app in a moment, so not work that needs saving. */
+  | { type: 'mask'; mask: Uint8Array | null; quiet?: boolean }
+  | { type: 'marks'; marks: Uint8Array | null; quiet?: boolean }
   | { type: 'result'; result: PipelineResult | null }
   | { type: 'selectLayer'; index: number }
   | { type: 'selectPart'; id: string | null }
@@ -68,6 +75,7 @@ function freshState(): State {
     mesh: null,
     reliefBase: null,
     mask: null,
+    marks: null,
     result: null,
     selectedLayer: 0,
     selectedPartId: null,
@@ -94,13 +102,15 @@ function reducer(state: State, action: Action): State {
     // A new source model or photo makes the old geometry meaningless.
     case 'source': return { ...state, sourceAsset: action.asset, mesh: action.mesh ?? state.mesh, result: null, stale: false };
     case 'mesh': return { ...state, mesh: action.mesh, result: null, stale: false };
-    case 'reliefBase': return { ...state, reliefBase: action.base, mask: action.mask === undefined ? state.mask : action.mask, stale: !!state.result, unsavedAi: state.unsavedAi || action.base?.source === 'depth' };
-    case 'mask': return { ...state, mask: action.mask, stale: !!state.result, unsavedAi: state.unsavedAi || !!action.mask };
+    case 'paint': return { ...state, settings: { ...state.settings, paint: { ...state.settings.paint, ...action.value } }, stale: !!state.result };
+    case 'reliefBase': return { ...state, reliefBase: action.base, ...(action.mask === undefined ? {} : { mask: action.mask, marks: action.marks ?? null }), stale: !!state.result, unsavedAi: state.unsavedAi || action.base?.source === 'depth' };
+    case 'mask': return { ...state, mask: action.mask, stale: !!state.result, unsavedAi: state.unsavedAi || (!!action.mask && !action.quiet) };
+    case 'marks': return { ...state, marks: action.marks, stale: !!state.result, unsavedAi: state.unsavedAi || (!!action.marks && !action.quiet) };
     case 'result': return { ...state, result: action.result, stale: false, selectedLayer: 0, selectedPartId: null };
     case 'selectLayer': return { ...state, selectedLayer: action.index };
     case 'selectPart': return { ...state, selectedPartId: action.id };
     case 'busy': return { ...state, busy: action.label, progress: action.progress ?? state.progress, status: action.status ?? state.status };
-    case 'project': return { ...state, projectName: action.project.name || state.projectName, settings: action.project.settings, sourceAsset: action.project.sourceAsset, mesh: null, reliefBase: null, mask: null, result: null, stale: false, status: 'Project opened.', unsavedAi: false };
+    case 'project': return { ...state, projectName: action.project.name || state.projectName, settings: action.project.settings, sourceAsset: action.project.sourceAsset, mesh: null, reliefBase: null, mask: null, marks: null, result: null, stale: false, status: 'Project opened.', unsavedAi: false };
     case 'saved': return { ...state, unsavedAi: false };
     case 'reset': return { ...freshState(), status: 'New project. Start with the plan.' };
     default: return state;

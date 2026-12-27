@@ -18,7 +18,8 @@ export function buildChecklist(result: PipelineResult, settings: ProjectSettings
   const backers = parts.filter(p => p.role === 'backer').length;
   const gap = result.pitch - settings.materialThickness;
   const t = settings.materialThickness;
-  const backerText = !backers ? '' : result.slots
+  const backerText = !backers ? '' : result.painted ? ` (${result.painted.pieces} pieces) plus the board they are glued to`
+    : result.slots
     ? (backers === 1 ? ' plus the slotted backer board' : ` plus ${backers} slotted backer boards`)
     : ` plus ${backers} backer plate${backers === 1 ? '' : 's'}`;
 
@@ -73,6 +74,12 @@ export function buildChecklist(result: PipelineResult, settings: ProjectSettings
     items.push({ group: 'Assembly', text: result.slabDirection === 'vertical'
       ? `Stack 1 (viewer's left) to ${slices.length} (right) on the rods, lying face down with the flat backs against a straight board. Glue, clamp, then fit the backer.`
       : `Stack 1 (bottom) to ${slices.length} (top) on the rods with the flat backs against a straight board. Glue, clamp, then fit the backer.` });
+  } else if (result.painted) {
+    const { colours, backer } = result.painted;
+    items.push({ group: 'Paint', text: `One color a layer, darkest at the bottom. Board ${backer}; layers from the board up: ${colours.map((c, i) => `${i + 1} ${c}`).join(', ')}.` });
+    items.push({ group: 'Paint', text: 'Paint before gluing. Coat the edges, the part of each face that stays in sight and a little beyond. Where the next layer covers a face, bare wood holds glue better.' });
+    items.push({ group: 'Assembly', text: `Glue layer 1 to the board (BK), then work up to layer ${slices.length}, one layer at a time. Pieces of one layer are lettered from the largest down.` });
+    items.push({ group: 'Assembly', text: 'These files do not mark where each piece lands. Keep the painted preview beside you, and lay out a whole layer dry before gluing any of it.' });
   } else if (result.buildMode === 'terraced') {
     const pinned = result.layers.flatMap(l => l.parts).reduce((n, p) => n + p.dowels.length, 0) / 2;
     items.push({ group: 'Pins', text: `${Math.round(pinned)} pin positions. Cut pins ${(2 * t).toFixed(3)} in long from ${settings.dowelDiameter} in dowel.` });

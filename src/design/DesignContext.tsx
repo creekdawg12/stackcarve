@@ -5,6 +5,7 @@ import { buildLuminanceBase, normalizeDepth, resampleGrid, suggestFloor } from '
 import { dataUrlToFile } from '../utils/files';
 import { copyText, imagesFrom, readClipboardImages } from '../utils/clipboard';
 import type { ReliefBase } from '../types';
+import { styleOf } from '../presets';
 import { buildPrompt, chatGptLink, cleanIdea, DEFAULT_TEMPLATES, type Takes } from './prompt';
 import { buildModelPrompt, type ModelUse } from './modelPrompt';
 import { intake, newId, quarter as cutQuarters } from './intake';
@@ -114,7 +115,7 @@ const RESUME_WINDOW_MS = 60 * 60 * 1000;
 const ANSWER_WINDOW_MS = 3 * 60 * 60 * 1000;
 
 export function DesignProvider({ children }: { children: React.ReactNode }) {
-  const { settings, sourceAsset, reliefBase, mask, mesh, step, dispatch } = useStore();
+  const { settings, sourceAsset, reliefBase, mask, marks, mesh, step, dispatch } = useStore();
   const [prefs, setPrefs] = useState<DesignPrefs>(readPrefs);
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -192,7 +193,8 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     const cutout = p.mask && p.mask.length === base.width * base.height ? p.mask : null;
     setActiveId(p.id);
     dispatch({ type: 'source', asset: { kind: 'image', name: fileName(p), mimeType: p.mimeType, dataUrl: p.dataUrl, sizeBytes: Math.round(p.dataUrl.length * 0.75) } });
-    dispatch({ type: 'reliefBase', base, mask: cutout });
+    dispatch({ type: 'reliefBase', base, mask: cutout, marks: p.marks && p.marks.length === base.width * base.height ? p.marks : null });
+    dispatch({ type: 'paint', value: { frame: p.frame ?? null } });
     const relief = { ...settingsRef.current.relief, source: p.depth ? 'depth' as const : 'luminance' as const, invert: false, depthFloor: 0 };
     // The wall plane and the invert switch set for the last picture would be wrong for this one; start it fresh.
     dispatch({ type: 'relief', value: {
@@ -208,7 +210,8 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     if (!images.length) return;
     const room = TRAY_LIMIT - picturesRef.current.length;
     if (room <= 0) return say(`The tray holds ${TRAY_LIMIT} pictures. Remove some before adding more.`);
-    dispatch({ type: 'busy', label: 'Reading pictures', progress: 30, status: 'Looking for the subject in each picture…' });
+    const painted = styleOf(settingsRef.current) === 'painted';
+    dispatch({ type: 'busy', label: 'Reading pictures', progress: 30, status: painted ? 'Opening the photo…' : 'Looking for the subject in each picture…' });
     try {
       const added: Picture[] = [];
       let sheets = 0;
@@ -217,7 +220,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
       const asked = prefsRef.current;
       const awaitingSheet = asked.takes === 'four' && !!asked.sentFor && Date.now() - asked.sentAt < ANSWER_WINDOW_MS && images.length === 1 && picturesRef.current.length === 0;
       for (const [i, file] of images.entries()) {
-        const result = await intake(file, (file as File).name || `pasted-${i + 1}.png`);
+        const result = await intake(file, (file as File).name || `pasted-${i + 1}.png`, painted);
         if (result.split) sheets++;
         if (result.split || awaitingSheet) setLastSheet({ blob: file, ids: result.pictures.map(p => p.id) });
         added.push(...result.pictures);
@@ -227,6 +230,13 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
       setPictures([...before, ...fit]);
       if (stepRef.current !== 'source') dispatch({ type: 'step', value: 'source' });
       const full = added.length > fit.length ? ` The tray is full, so ${plural(added.length - fit.length, 'picture')} did not fit.` : '';
+      if (painted) {
+        // A photo is ready as it comes: put the first of these to work and keep any others beside it.
+        await activate(fit[0]);
+        setSelectedId(fit[0].id);
+        dispatch({ type: 'busy', label: null, progress: 100, status: `${fit.length === 1 ? 'Photo' : plural(fit.length, 'photo')} added.${full}` });
+        return;
+      }
       const maybeSheet = awaitingSheet && !sheets && fit.length === 1;
       // One picture onto an empty bench is simply the photo to work on, as it always was.
       if (fit.length === 1 && before.length === 0 && !hasPhotoRef.current && !maybeSheet) {
@@ -310,6 +320,12 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
   const use = useCallback(async (id: string) => {
     let p = picturesRef.current.find(x => x.id === id);
     if (!p) return;
+    if (styleOf(settingsRef.current) === 'painted') {
+      // Layers that follow the light need nothing estimated first.
+      await activate(p);
+      setSelectedId(id);
+      return say(`Using ${p.name}.`);
+    }
     // Brightness is no stand-in for the shape of a drawn or photographed sculpture, so a picture
     // that has not been judged gets its depth estimated before it goes into use.
     let rough = '';
@@ -506,6 +522,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
   }, [saveNow]);
 
   // Keep the tray and the bench telling the same story, whichever one changed.
+  const frame = settings.paint.frame;
   useEffect(() => {
     if (!sourceAsset || sourceAsset.kind !== 'image' || !sourceAsset.dataUrl) { if (activeId) setActiveId(null); return; }
     const current = pictures.find(p => p.id === activeId);
@@ -521,7 +538,7 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
       const adopted: Picture = {
         id: newId(), name: sourceAsset.name.replace(/\.[a-z0-9]+$/i, '') || 'photo', position: null,
         dataUrl: sourceAsset.dataUrl, mimeType: sourceAsset.mimeType || 'image/jpeg', ...sized,
-        depth, mask: cutout, maskFrom: cutout ? 'tool' : null, state: depth ? 'ready' : 'new', addedAt: Date.now()
+        depth, mask: cutout, maskFrom: cutout ? 'tool' : null, marks, frame, state: depth ? 'ready' : 'new', addedAt: Date.now()
       };
       setPictures(ps => [...ps, adopted]);
       setActiveId(adopted.id);
@@ -533,15 +550,15 @@ export function DesignProvider({ children }: { children: React.ReactNode }) {
     const depthChanged = reliefBase.source === 'depth' && current.depth !== reliefBase;
     const maskChanged = current.mask !== mask;
     const sizeChanged = current.width !== reliefBase.width || current.height !== reliefBase.height;
-    if (!depthChanged && !maskChanged && !sizeChanged) return;
+    if (!depthChanged && !maskChanged && !sizeChanged && (current.marks ?? null) === marks && (current.frame ?? null) === frame) return;
     setPictures(ps => ps.map(p => p.id !== current.id ? p : {
       ...p,
       width: reliefBase.width, height: reliefBase.height,
       depth: reliefBase.source === 'depth' ? reliefBase : sizeChanged ? null : p.depth,
-      mask, maskFrom: mask ? (maskChanged ? 'tool' : p.maskFrom) : null,
+      mask, maskFrom: mask ? (maskChanged ? 'tool' : p.maskFrom) : null, marks, frame,
       state: reliefBase.source === 'depth' ? 'ready' : p.state
     }));
-  }, [sourceAsset, reliefBase, mask, activeId, pictures]);
+  }, [sourceAsset, reliefBase, mask, marks, frame, activeId, pictures]);
 
   // Ctrl+V anywhere in the Design step drops the copied picture into the tray.
   const photoStep = step === 'source' && settings.inputMode === 'relief';

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StoreProvider, useStore } from './store';
 import { ActionsProvider, useActions } from './actions';
 import { DesignProvider } from './design/DesignContext';
+import { PaintProvider } from './paint/PaintContext';
 import { PlanProvider, usePlan } from './plan/PlanContext';
 import { piecesText, rangeText, sizeText } from './plan/format';
 import { sourceReady } from './engine/generate';
@@ -17,6 +18,7 @@ import { DesignStage } from './components/DesignStage';
 import { SlicesViewport } from './components/SlicesViewport';
 import { SheetsView } from './components/SheetsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { styleOf } from './presets';
 import type { AppStep } from './types';
 
 const STEP_ORDER: AppStep[] = ['plan', 'source', 'slices', 'sheets'];
@@ -68,19 +70,19 @@ function ProjectMenu() {
 
 /** Things that need a decision before carrying on: a session to restore, or work not yet saved. */
 function Notices() {
-  const { reliefBase, unsavedAi } = useStore();
+  const { reliefBase, unsavedAi, settings } = useStore();
   const { restorable, restoreSession, discardSession, saveProject } = useActions();
   if (restorable && !reliefBase) {
     const when = new Date(restorable.savedAt).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' });
     return <div className="notice restore" role="status">
-      <span>Your photo session from {when} is still here, with its depth{restorable.relief?.mask ? ' and cutout' : ''}.</span>
+      <span>Your photo session from {when} is still here{restorable.settings.relief?.layering === 'light' ? '' : <>, with its depth{restorable.relief?.mask ? ' and cutout' : ''}</>}.</span>
       <button type="button" className="btn" onClick={() => { void restoreSession(); }}>Restore it</button>
       <button type="button" className="btn quiet" onClick={discardSession}>Discard</button>
     </div>;
   }
   if (unsavedAi) {
     return <div className="notice" role="status">
-      <span>The depth and cutout live only in this browser until you save the project.</span>
+      <span>{styleOf(settings) === 'painted' ? 'Your touch-ups live' : 'The depth and cutout live'} only in this browser until you save the project.</span>
       <button type="button" className="btn" onClick={saveProject}>Save now</button>
     </div>;
   }
@@ -180,5 +182,5 @@ function SourceStage() {
 }
 
 export function App() {
-  return <ErrorBoundary><StoreProvider><DesignProvider><ActionsProvider><PlanProvider><Workspace/></PlanProvider></ActionsProvider></DesignProvider></StoreProvider></ErrorBoundary>;
+  return <ErrorBoundary><StoreProvider><DesignProvider><PaintProvider><ActionsProvider><PlanProvider><Workspace/></PlanProvider></ActionsProvider></PaintProvider></DesignProvider></StoreProvider></ErrorBoundary>;
 }

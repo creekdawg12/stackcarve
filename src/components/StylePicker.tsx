@@ -20,6 +20,15 @@ function Pictogram({ id }: { id: StyleId }) {
     const xs = Array.from({ length: 13 }, (_, i) => 8 + i * 4);
     return <svg viewBox="0 0 64 48" aria-hidden="true">{xs.map(x => { const h = half(x); return h > 1 ? <rect key={x} x={x - 1.7} y={cy - h} width="3.4" height={2 * h}/> : null; })}</svg>;
   }
+  if (id === 'painted') {
+    // A head and shoulders in a few flat steps, on a round board.
+    return <svg viewBox="0 0 64 48" aria-hidden="true">
+      <circle cx="32" cy="24" r="22" opacity=".35"/>
+      <path d="M14.5 37.4C18 33.4 24 32 26.5 31V27C22.6 24 21.6 19 22.4 15.4 23.4 10.4 27.4 7.6 32 7.6S40.8 10.4 41.7 15.4C42.4 19 41.4 24 37.5 27V31C40 32 46 33.4 49.5 37.4 45.4 42.6 39 46 32 46S18.6 42.6 14.5 37.4Z" opacity=".55"/>
+      <path d="M25.6 14.4C27.4 11.8 31 11.4 33.4 12.6 35.6 14 35.4 17 35 19.4 34.6 22.6 33.4 26 30.6 26.2 27.4 26 25.4 22.6 25 19.6 24.8 17.6 24.8 15.6 25.6 14.4Z" opacity=".75"/>
+      <path d="M27.4 15.6C28.6 14.2 30.6 14.4 31.2 15.8 31.8 17.6 31.4 20.6 30 21.8 28.4 22.4 27.2 20.4 26.9 18.6 26.7 17.4 26.8 16.4 27.4 15.6Z"/>
+    </svg>;
+  }
   if (id === 'plaque') {
     return <svg viewBox="0 0 64 48" aria-hidden="true">
       <ellipse cx="32" cy="24" rx="26" ry="19" opacity=".45"/>

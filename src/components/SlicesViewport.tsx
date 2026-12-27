@@ -23,16 +23,20 @@ function shapeForPart(part: Part2D) {
   return shape;
 }
 
-/** How the slabs are shown: as the raw sheet, or painted, which is how spaced slabs are often finished. */
-export type Finish = 'wood' | 'white' | 'black';
-const FINISHES: { id: Finish; label: string }[] = [{ id: 'wood', label: 'Wood' }, { id: 'white', label: 'White' }, { id: 'black', label: 'Black' }];
+/** How the pieces are shown: as the raw sheet, painted one colour, or a painted portrait in its own colours. */
+export type Finish = 'paint' | 'wood' | 'white' | 'black';
+const FINISHES: { id: Finish; label: string }[] = [{ id: 'paint', label: 'Painted' }, { id: 'wood', label: 'Wood' }, { id: 'white', label: 'White' }, { id: 'black', label: 'Black' }];
 const FINISH_KEY = 'stackcarve.finish';
+function savedFinish(): Finish {
+  try { const saved = localStorage.getItem(FINISH_KEY); return saved === 'white' || saved === 'black' ? saved : 'wood'; } catch { return 'wood'; }
+}
 /** Sheet goods as they look freshly cut, matching the plan sheet's drawings. */
 const STOCK_COLOR: Record<MaterialId, number> = { mdf: 0xc4a070, birch: 0xdec598, plywood: 0xd2b07a, hardboard: 0x926c4a };
 /** Face colour, edge-line colour and line strength for a finish. */
 function finishLook(finish: Finish, material: MaterialId): { face: number; line: number; lineOpacity: number; roughness: number } {
   if (finish === 'white') return { face: 0xeceae4, line: 0x3a3a3a, lineOpacity: .5, roughness: .85 };
   if (finish === 'black') return { face: 0x2c2d30, line: 0xb9bcc2, lineOpacity: .35, roughness: .7 };
+  if (finish === 'paint') return { face: 0x808080, line: 0x000000, lineOpacity: .3, roughness: .8 };
   return { face: STOCK_COLOR[material] ?? STOCK_COLOR.mdf, line: 0x3b2a17, lineOpacity: .45, roughness: .74 };
 }
 
@@ -54,6 +58,8 @@ interface Built {
   byPart: Map<string, THREE.Mesh>;
   /** Shared by every slab, so a change of finish recolours them all without rebuilding. */
   slabMaterial: THREE.MeshStandardMaterial;
+  /** Painted portraits: one colour per layer, and the board's. */
+  paint: { layers: THREE.MeshStandardMaterial[]; board: THREE.MeshStandardMaterial } | null;
   lineMaterial: THREE.LineBasicMaterial;
   backY: number;
   t: number;
@@ -72,6 +78,8 @@ function buildScene(result: PipelineResult): Built {
   const slices = result.layers.filter(l => l.parts.some(p => p.role !== 'backer'));
   const slabMaterial = new THREE.MeshStandardMaterial({ color: STOCK_COLOR.mdf, roughness: .74, metalness: .02 });
   const lineMaterial = new THREE.LineBasicMaterial({ color: 0x3b2a17, transparent: true, opacity: .45 });
+  const coat = (hex: string) => new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: .8 });
+  const paint = result.painted ? { layers: result.painted.colours.map(coat), board: coat(result.painted.backer) } : null;
   let backY = Infinity;
 
   for (const layer of slices) for (const part of layer.parts) {
@@ -136,6 +144,13 @@ function buildScene(result: PipelineResult): Built {
       stacked.push({ obj: m, layer: 0, kind: 'backer' });
     }
   }
+  // Layers glued to a board: it lies flat under the first of them, one step further back.
+  if (mode === 'terraced') for (const part of backers) {
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shapeForPart(part), { depth: t, bevelEnabled: false, curveSegments: 8 }), BACKER);
+    m.userData.partId = part.id; m.userData.layerIndex = part.layerIndex; m.userData.isBacker = true; m.receiveShadow = true; m.castShadow = true;
+    group.add(m); clickable.push(m); byPart.set(part.id, m);
+    stacked.push({ obj: m, layer: -1, kind: 'slab' });
+  }
   if (mode !== 'statue') {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mode === 'slabs' ? WALL_ROOM_SIDE : WALL);
     wall.receiveShadow = true;
@@ -144,7 +159,7 @@ function buildScene(result: PipelineResult): Built {
   }
   if (mode === 'terraced') group.rotation.x = Math.PI / 2;
   if (vertical) group.rotation.y = -Math.PI / 2;
-  return { group, stacked, clickable, byPart, slabMaterial, lineMaterial, backY, t, vertical };
+  return { group, stacked, clickable, byPart, slabMaterial, paint, lineMaterial, backY, t, vertical };
 }
 
 /** Place everything for the current explode factor. Geometry is reused; only transforms change. */
@@ -201,7 +216,7 @@ function layout(built: Built, result: PipelineResult, explode: number) {
       case 'wall': {
         const w = Math.max(size.x, size.y, size.z) * 1.6;
         s.obj.scale.set(w, w, 1);
-        if (mode === 'terraced') { s.obj.rotation.set(0, 0, 0); s.obj.position.set(center.x, center.y, -0.02); }
+        if (mode === 'terraced') { s.obj.rotation.set(0, 0, 0); s.obj.position.set(center.x, center.y, local.min.z - 0.02); }
         else {
           const hasBacker = built.stacked.some(b => b.kind === 'backer');
           s.obj.rotation.set(Math.PI / 2, 0, 0);
@@ -227,6 +242,7 @@ function viewHint(result: PipelineResult): string {
     if (result.rods.some(r => r.role)) return `Slabs stand apart on ${result.rods.length} rods, ${vertical ? 'left to right' : 'bottom to top'}, with a spacer in every gap.`;
     return vertical ? 'Slabs stack left to right on two hidden rods.' : 'Slabs stack bottom to top on two hidden rods.';
   }
+  if (result.painted) return 'Layer 1 is glued to the board and the rest step toward you.';
   return result.buildMode === 'terraced' ? 'Layer 1 sits on the wall and the rest step toward you.' : 'Layers stack bottom to top on the dowels.';
 }
 
@@ -236,9 +252,10 @@ export function SlicesViewport() {
   // Touching slabs open pulled apart a little so each one reads. Fins in a backer and slabs standing
   // apart on rods already show every piece, so they open as they will hang.
   const [explode, setExplode] = useState(() => asBuilt(result) ? 0 : .25);
-  const [finish, setFinish] = useState<Finish>(() => {
-    try { const saved = localStorage.getItem(FINISH_KEY); return saved === 'white' || saved === 'black' ? saved : 'wood'; } catch { return 'wood'; }
-  });
+  const painted = !!result?.painted;
+  const [finish, setFinish] = useState<Finish>(() => painted ? 'paint' : savedFinish());
+  // A painted portrait opens in its colours, and only it has them.
+  useEffect(() => { setFinish(painted ? 'paint' : savedFinish()); }, [painted]);
   const scene = useRef<{ built: Built; camera: THREE.PerspectiveCamera; orbit: OrbitControls; fit: () => void } | null>(null);
   const explodeRef = useRef(explode);
   const slottedRef = useRef<boolean | null>(null);
@@ -331,12 +348,17 @@ export function SlicesViewport() {
     if (scene.current && result) layout(scene.current.built, result, explode);
   }, [explode, result]);
 
-  // Selection: swap materials, keep the camera.
+  // Selection and paint: swap materials, keep the camera.
   useEffect(() => {
     const s = scene.current;
     if (!s) return;
-    for (const [id, mesh] of s.built.byPart) mesh.material = id === selectedPartId ? SELECTED : (mesh.userData.isBacker ? BACKER : s.built.slabMaterial);
-  }, [selectedPartId, result]);
+    const coats = finish === 'paint' ? s.built.paint : null;
+    for (const [id, mesh] of s.built.byPart) {
+      mesh.material = id === selectedPartId ? SELECTED
+        : mesh.userData.isBacker ? coats?.board ?? BACKER
+        : coats?.layers[mesh.userData.layerIndex] ?? s.built.slabMaterial;
+    }
+  }, [selectedPartId, finish, result]);
 
   // Finish: recolour the slabs and their edge lines in place.
   useEffect(() => {
@@ -345,7 +367,7 @@ export function SlicesViewport() {
     const look = finishLook(finish, material);
     s.built.slabMaterial.color.setHex(look.face); s.built.slabMaterial.roughness = look.roughness;
     s.built.lineMaterial.color.setHex(look.line); s.built.lineMaterial.opacity = look.lineOpacity;
-    try { localStorage.setItem(FINISH_KEY, finish); } catch { /* storage blocked */ }
+    if (finish !== 'paint') try { localStorage.setItem(FINISH_KEY, finish); } catch { /* storage blocked */ }
   }, [finish, material, result]);
 
   const zoom = (factor: number) => {
@@ -364,7 +386,7 @@ export function SlicesViewport() {
       <button type="button" onClick={() => scene.current?.fit()} title="Fit the whole piece in view">Fit</button>
     </div>
     <div className="finish" role="group" aria-label="Finish">
-      {FINISHES.map(f => <button key={f.id} type="button" className={f.id === finish ? 'active' : ''} aria-pressed={f.id === finish} onClick={() => setFinish(f.id)}><i className={`swatch ${f.id}`} aria-hidden="true"/>{f.label}</button>)}
+      {FINISHES.filter(f => painted || f.id !== 'paint').map(f => <button key={f.id} type="button" className={f.id === finish ? 'active' : ''} aria-pressed={f.id === finish} onClick={() => setFinish(f.id)}><i className={`swatch ${f.id}`} style={f.id === 'paint' && result.painted ? { background: `linear-gradient(90deg, ${result.painted.colours.join(', ')})` } : undefined} aria-hidden="true"/>{f.label}</button>)}
     </div>
     <div className="viewport-hint">{viewHint(result)} Drag to turn, pinch to zoom, tap a part to select it.</div>
   </div>;

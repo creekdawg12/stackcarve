@@ -1,0 +1,14 @@
+The two files here are the weights of small neural networks from Google's MediaPipe. StackCarve runs
+them in the browser to find the person and the face in a photo for a painted portrait.
+
+  person.bin   MediaPipe Selfie Segmentation, general model
+               from the npm package @mediapipe/selfie_segmentation 0.1.1675465747
+  face.bin     MediaPipe Face Detection, short range model (BlazeFace)
+               from the npm package @mediapipe/face_detection 0.4.1646425229
+
+Copyright Google LLC. Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+Changed from the originals: the weights are the same 16-bit floats, taken out of the .tflite files and
+written one after another in the order the layers use them. The layers themselves are written out in
+src/paint/nets.ts.

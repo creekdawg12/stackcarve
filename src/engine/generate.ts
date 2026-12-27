@@ -2,6 +2,9 @@ import type { MeshModel, PipelineResult, ProjectSettings, ReliefBase } from '../
 import { composeHeightmap, panelBase } from '../relief/heightmap';
 import { reliefWarnings } from '../relief/checks';
 import { resolveReliefSizing } from '../relief/sizing';
+import { styleOf } from '../presets';
+import { layerColours } from '../paint/ramps';
+import type { PlateStack } from '../paint/plates';
 import { runPipeline } from './pipeline';
 
 export interface BuildSource {
@@ -9,6 +12,8 @@ export interface BuildSource {
   mesh: MeshModel | null;
   reliefBase: ReliefBase | null;
   mask: Uint8Array | null;
+  /** A painted portrait's plates, worked out beforehand (see paint/client.ts). */
+  plates?: PlateStack | null;
 }
 
 /** True when the chosen source (photo or 3D model) is loaded and ready to slice. */
@@ -30,7 +35,12 @@ export function reliefBaseFor(s: Pick<BuildSource, 'settings' | 'reliefBase'>): 
  * all compose the photo depth and resolve its size the same way.
  */
 export async function buildResult(source: BuildSource): Promise<PipelineResult> {
-  const { settings, mesh, reliefBase, mask } = source;
+  const { settings, mesh, reliefBase, mask, plates } = source;
+  if (styleOf(settings) === 'painted') {
+    if (!plates) throw new Error('Add a photo before generating slices.');
+    const result = await runPipeline({ settings, plates });
+    return { ...result, painted: { colours: layerColours(settings.paint.ramp, plates.layers.length), backer: settings.paint.backer, pieces: plates.layers.reduce((n, l) => n + l.length, 0) } };
+  }
   if (settings.inputMode === 'relief') {
     const base = reliefBaseFor({ settings, reliefBase });
     if (!base) throw new Error('Load a photo before generating slices.');
@@ -44,6 +54,7 @@ export async function buildResult(source: BuildSource): Promise<PipelineResult> 
 
 /** Pieces the build will be asked for before empty ends are dropped; cheap enough to run before every Generate. */
 export function nominalCount(settings: ProjectSettings): number {
+  if (styleOf(settings) === 'painted') return settings.paint.layers;
   const photo = settings.inputMode === 'relief';
   const mode = photo ? (settings.buildMode === 'slabs' ? 'slabs' : 'terraced') : settings.buildMode;
   const t = settings.materialThickness;

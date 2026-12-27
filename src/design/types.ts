@@ -1,4 +1,5 @@
 import type { ReliefBase } from '../types';
+import type { Frame } from '../paint/types';
 
 /**
  * One candidate picture in the Design step: something pasted from ChatGPT, one take split off a
@@ -23,6 +24,9 @@ export interface Picture {
   mask: Uint8Array | null;
   /** How the cutout was made: from transparency, from a plain background, with the cutout tools, or from a 3D scan. */
   maskFrom: 'transparent' | 'plain' | 'tool' | 'scan' | null;
+  /** For a painted portrait: marks on the working grid (what is held low, where fine detail stays), and the part of the photo framed by hand. */
+  marks?: Uint8Array | null;
+  frame?: Frame | null;
   state: 'new' | 'judging' | 'ready' | 'failed';
   error?: string;
   addedAt: number;

@@ -1,6 +1,6 @@
 # StackCarve
 
-StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a sheet sculpture: thin slabs standing apart on rods like a sliced head, a stack of layers, or a wall panel of wave-cut fins. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
+StackCarve is a browser app that turns a photo, a 3D model or just an idea into CNC cut files for a sheet sculpture: thin slabs standing apart on rods like a sliced head, a portrait built up in painted layers, a stack of layers, or a wall panel of wave-cut fins. Everything runs client side. It is set up around a Sienci AltMill MK2 (48 × 48 in bed), Fusion 360 for CAM, and 4 × 8 ft sheet stock, with decimal inches throughout.
 
 Live app: https://creekdawg12.github.io/stackcarve/
 
@@ -8,7 +8,7 @@ Live app: https://creekdawg12.github.io/stackcarve/
 
 The app is four steps across the top. Any step can be opened at any time; the main button at the bottom of the left panel always names the next thing to do.
 
-1. **Plan.** A short brief on the left: what you are making (line-art slabs, face plaque, solid slabs or statue), from a photo or a 3D model, how big on the wall, how far off the wall, stock thickness, sheet size, and optionally how many 4 × 8 sheets you have and what one costs. Beside it is the plan sheet, worked out before anything is loaded or cut:
+1. **Plan.** A short brief on the left: what you are making (line-art slabs, wave wall, painted portrait, face plaque, solid slabs or statue), from a photo or a 3D model, how big on the wall, how far off the wall, stock thickness, sheet size, and optionally how many 4 × 8 sheets you have and what one costs. Beside it is the plan sheet, worked out before anything is loaded or cut:
    - **Front and side views** to scale, drawn the way the chosen style will cut the piece, plus the piece next to a 5 ft 8 in person.
    - **Quantities:** pieces, finished size, sheets to cut, 4 × 8 sheets to buy, rods and spacers or pins, weight, and cost if a price is set.
    - **Compare:** the same build at other thicknesses, gaps or styles, with pieces, sheets and weight. Tap a row to use it.
@@ -17,13 +17,15 @@ The app is four steps across the top. Any step can be opened at any time; the ma
    The numbers start as a rough estimate for a typical portrait, tighten to an estimate measured off your photo or model once it is loaded, and are replaced by the generated figures (in ink, with the total cut length) after Generate. **Print this plan** gives a one-page sheet for the shop.
 
    Under **Depth off the wall**, slab builds offer quick depths: **Low relief**, **Deep** and **Half round** (15, 30 and 50 percent of the width) for a photo, and **Front third**, **Front half** and **Whole model** for a 3D model.
-2. **Design** or **Model.** For a photo build, this is where the picture comes from: describe the piece and have ChatGPT draw it, bring your own photo, or take a view of a 3D scan. Each picture is shown as it would be cut and scored, and one is chosen (see Design, below). For a wave wall, the step opens on a picture of the panel and a gallery of looks, with an optional subject. For a model: choose the file and turn it the right way up, or, with no model yet, follow the three steps there from a description to a 3D file (see Model, below).
-3. **Slices.** Generate, then check the piece in 3D, as raw sheet or painted white or black. The panel lists what came out and anything to check before cutting. The rod map, hollowing, rods or pins, and part numbers are tucked into folds here.
+2. **Design** or **Model.** For a photo build, this is where the picture comes from: describe the piece and have ChatGPT draw it, bring your own photo, or take a view of a 3D scan. Each picture is shown as it would be cut and scored, and one is chosen (see Design, below). For a wave wall, the step opens on a picture of the panel and a gallery of looks, with an optional subject. For a painted portrait, it opens on the piece as it will look painted, with a sample until you add a photo. For a model: choose the file and turn it the right way up, or, with no model yet, follow the three steps there from a description to a 3D file (see Model, below).
+3. **Slices.** Generate, then check the piece in 3D, as raw sheet, painted white or black, or a painted portrait in its own colors. The panel lists what came out and anything to check before cutting. The rod map, hollowing, rods or pins, and part numbers are tucked into folds here.
 4. **Sheets.** The nested sheets, the **Before you cut** checklist, and the cut files.
 
 The last brief is remembered in the browser, so the app reopens on your stock and sizes. **New project** in the menu at the top right clears it.
 
 ## Design: from an idea to the picture you cut
+
+This part is for the styles cut by depth. A painted portrait goes by the light in a photo and skips all of it (see Painted portrait, below).
 
 Wall art only needs a picture, because StackCarve works the depth out on the device. So the Design step gets a good picture and checks it before any wood is planned around it. It uses your own ChatGPT plan through the ordinary ChatGPT site: no API, no key, nothing to set up.
 
@@ -56,17 +58,18 @@ A picture first, and not a text-to-3D box, because the subject can be seen and p
 
 With a key from a paid Meshy plan, **Make a model from a photo** in the same step does step 2 without leaving the app (see Meshy image-to-3D, below).
 
-## Five ways to build
+## Six ways to build
 
 | Style | What it makes | What holds it | Where the numbers go |
 |---|---|---|---|
 | **Line-art slabs** | Thin slabs on edge with air between them, like a sliced sculpture: a head or a figure coming out of the wall in deep relief | Threaded rods through the body of the slabs, a spacer in every gap, nuts on the ends | In the strip along the back edge |
 | **Wave wall** | A whole panel of fins on edge: waves on their own, or a subject rising out of them. Needs no picture | Tabs on each fin tapped into a slotted backer board | In the hidden strip along the back edge |
+| **Painted portrait** | A photo as a stack of thin layers cut by its light and shade, each painted its own color, on a round, square or 4 × 5 board | Glue, each layer to the one below | Under the next layer, where one hides it |
 | **Face plaque** (terraced) | Layers parallel to the wall, contour-map look. Layer 1 sits on the wall | Short pins between neighbours, only where the layer two steps up hides the hole | Under the next layer toward the viewer |
 | **Solid slabs** | Slabs on edge, touching, with a flat back against the wall, for a solid carved look | Glue, lined up on two rods through a hidden strip along the back edge | In the back strip, under the next slab |
 | **Statue** | Free-standing stack, slices across the axis you pick | Two pins at every layer joint | Anywhere the next layer covers |
 
-A photo builds a plaque or slabs from a depth map (see below). A statue needs a 3D model. A 3D model also gives the truest slabs: the real shape all the way round, undercuts and all, where a photo only knows the front.
+A photo builds a plaque or slabs from a depth map (see below), and a painted portrait from its light and shade. A statue needs a 3D model. A 3D model also gives the truest slabs: the real shape all the way round, undercuts and all, where a photo only knows the front.
 
 ### Line-art slabs: a sliced sculpture on rods
 
@@ -96,6 +99,19 @@ This is how wave wall cladding is built: every fin has a straight back edge with
 - **The backer.** Cut from the same stock. A tab stops 1/32 in short of the board's back, so a fin always seats on its face whatever the wall is like. Its label and up arrow are etched on the face that goes against the wall. It stops just inside the fins' ends and reaches one gap (never less than 3/8 in) past the outer fins, so their slots stay closed and the board shows at the ends as it does between fins. A backer wider than the sheet is split into boards that meet behind a fin, whose tabs sit half in each board and hold the seam together.
 - **Close-set fins.** With a gap under 1/4 in there is too little board left between neighbouring slots, so every other fin's tabs are stepped along the fin and the slots fall in two lines. The board keeps its strength, and fins can even touch.
 - **Limits.** A fin cannot be longer than the sheet, so the panel height is limited by your bed (about 46 in on a 48 in bed). The width is not limited.
+
+### Painted portrait: layers cut by light and shade
+
+This is the layered portrait seen in shop videos: a dozen thin layers on a round board, dark at the bottom and bright on top, that read as a face from across the room. Height here is brightness, not depth. Layer 1 is the outline of the person, and every layer after it covers the parts of the photo that are at least so bright.
+
+- **The photo.** A face lit from one side, filling most of the picture, comes out best. Old black and white prints work too. The person is cut out, the face is found and the picture is framed on the board, all on the device: two small models (about 400 KB) come with the app, so nothing is uploaded and nothing big is downloaded. With no person in the picture, the whole photo is used and can be cut out by hand.
+- **Painted** shows the piece as it will hang: every layer in its paint, with the shadows that stock this thick throws. It is drawn from the very outlines that get cut. **Save picture** keeps it as a PNG.
+- **Frame.** Drag the photo in the outline of the board, and pinch, scroll or use the slider to come closer. **Frame it for me** goes back to the automatic framing. The board can be round, square or 4 × 5.
+- **Touch up.** Three brushes: **Cutout** for what is left out, **Held low** for what should stay in the darker layers, and **Fine detail** for where small pieces and sharp edges are kept. The app makes a first pass at all three: clothes held low, eyes and mouth kept fine. **Undo** steps back, and **Start over** returns to that first pass.
+- **The layers.** The number of layers, how high clothes may climb, how much the light is evened out, how far outlines are rounded, and the smallest piece worth cutting. The picture and the count of pieces follow as a slider moves.
+- **The paint.** Six palettes (Ember, Walnut, Steel, Silver, Olive and Rose). Tap any color to change it; the layers in between are mixed from the ones on either side. Changing the paint never changes a cut.
+- **Size and stock.** A new piece opens 24 in across, with 12 layers of 1/8 in stock on a board of the same: 1 5/8 in deep in all. At that size the 18 portraits this was tried on came to between 37 and 99 pieces, and all but one fit on one 4 × 8 sheet. **Leave out pieces under** in the plan's notes, or **Smallest piece** in the Design step, brings the count down.
+- **Cutting and gluing.** Generate gives the same numbered parts and nested sheets as the other styles, plus the board (`BK`), and the checklist gives the color of each layer. The files do not yet mark where a piece lands on the layer below, so keep the preview beside you and lay out a whole layer dry before gluing any of it.
 
 ### Size
 
@@ -129,7 +145,7 @@ Depth and mask are autosaved to the browser (IndexedDB) as you work, so a tab th
 
 ### Previews
 
-Slices: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan, tap a part to select it; + / − / Fit buttons top right. **Wood**, **White** and **Black** show the piece as raw sheet or painted, with every cut edge drawn as a fine line. Slabs standing apart open as they will hang, seen from one side with their rods, spacers and nuts; touching slabs and layers open pulled apart a little. The camera holds while you pull the stack apart or select parts. Sheets: drag to pan, pinch or scroll to zoom, + / − / Fit over the drawing. Changing a setting keeps the last result on screen, marked out of date, until you regenerate.
+Slices: drag to turn, pinch or scroll to zoom, two fingers or right-drag to pan, tap a part to select it; + / − / Fit buttons top right. **Wood**, **White** and **Black** show the piece as raw sheet or painted, with every cut edge drawn as a fine line; a painted portrait has **Painted** as well, in its own colors. Slabs standing apart open as they will hang, seen from one side with their rods, spacers and nuts; touching slabs and layers open pulled apart a little. The camera holds while you pull the stack apart or select parts. Sheets: drag to pan, pinch or scroll to zoom, + / − / Fit over the drawing. Changing a setting keeps the last result on screen, marked out of date, until you regenerate.
 
 ### Keeping only what shows
 
@@ -141,7 +157,7 @@ Touching slabs are glued, so their rods only line them up. The app picks up to t
 
 ### Hidden pins (terraced)
 
-Pin holes go through two layers, so a hole only ends on a hidden face if the layer two steps up covers it. StackCarve only places pins where that holds; the last interface or two are glued without pins and listed in the warnings.
+Pin holes go through two layers, so a hole only ends on a hidden face if the layer two steps up covers it. StackCarve only places pins where that holds; the last interface or two are glued without pins and listed in the warnings. A painted portrait has no pins at all.
 
 ### Numbers
 
@@ -152,6 +168,7 @@ Each piece gets an etched label (`17/42`, with A/B suffixes for islands) plus an
 - **Mesh input:** STL, OBJ, GLB and PLY through Three.js loaders, with welding, winding fix, and manifold diagnostics.
 - **Photo input:** AI depth (Depth Anything V2 Small) or brightness heightmap, AI cutout (RMBG-1.4) or threshold mask with a brush editor, depth curve (floor, levels, gamma, blur), terrace quantization with marching-squares contours, or slab profiles per band.
 - **Wave wall:** a panel of fins from ten surface patterns and twelve looks, alone or with a subject placed on it, drawn as it will hang with WebGL; tabs on the fins and a slotted backer sized for the router bit, boards split to fit the sheet.
+- **Painted portrait:** the person, the face and its features found on the device with MediaPipe's selfie segmentation and face detection models (Google, Apache-2.0; see `public/models/NOTICE.txt`), rewritten in plain TypeScript; tones evened out and stepped into layers that always lie on the one below; outlines rounded and small pieces dropped with the router bit in mind; a painted preview with real shadows; six palettes. The sample is a made-up man, a 3D scene from Heirloom Press.
 - **3D scans as subjects:** a scan on a turntable, rasterised from the side you choose into measured depth and an exact cutout, for any photo style.
 - **Design:** a prompt handed to ChatGPT by link and clipboard, sheets taken apart by background and connected subjects with a quarter-cut fallback, each picture judged on the device as it would be cut (detail kept, sturdiness), follow-up prompts, and a contact sheet for a second opinion.
 - **Planning:** estimates from a front view of the subject (photo depth, a rasterised model, or a built-in sample), checked against the real slicer and nester in the tests; sheet counts are given as a range when the estimate straddles a sheet.
@@ -264,6 +281,7 @@ Sections are cut with a deterministic triangle-plane sectioner and stitched into
 src/
   components/   step panels, plan sheet, design stage, Three.js model/slice views, sheet view
   design/       ChatGPT prompts for a picture and for a 3D model, sheet splitting, carve scores, picture tray and its storage
+  paint/        painted portrait: finding the person and face, light to layers, outlines, shading, palettes, its worker
   plan/         front field, estimates, notes, compare rows, style and angled previews
   engine/       hollowing, dowels, rods and wall-art geometry, etching, nesting, pipeline
   export/       DXF, SVG, ZIP, checklist, rod map, project JSON

@@ -60,7 +60,8 @@ export function unpackPicture(s: StoredPicture): Picture {
     depth = { source: 'depth', width: s.width, height: s.height, values };
   }
   const mask = s.mask && s.mask.length === s.width * s.height ? s.mask : null;
-  return { ...rest, mask, maskFrom: mask ? s.maskFrom : null, depth, state: depth ? 'ready' : 'new' };
+  const marks = s.marks && s.marks.length === s.width * s.height ? s.marks : null;
+  return { ...rest, mask, marks, maskFrom: mask ? s.maskFrom : null, depth, state: depth ? 'ready' : 'new' };
 }
 
 export async function writeTray(pictures: Picture[], activeId: string | null, selectedId: string | null) {

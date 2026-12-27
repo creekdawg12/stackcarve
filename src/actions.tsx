@@ -10,7 +10,9 @@ import { MeshyProvider } from './providers/meshy';
 import { decodeRelief, makeProject, mergeSettings, parseProject } from './export/project';
 import { exportAll } from './export/bundle';
 import { LAYER_SOFT_LIMIT } from './defaults';
-import { STYLES, type StyleId } from './presets';
+import { STYLES, styleOf, type StyleId } from './presets';
+import { makeStack, openPhoto } from './paint/client';
+import type { PlateStack } from './paint/plates';
 import { clearAutosave, decodeAutosaveRelief, readAutosave, flushAutosave, scheduleAutosave, type AutosaveRecord } from './utils/autosave';
 import type { ReliefBase } from './types';
 
@@ -62,7 +64,7 @@ const Ctx = createContext<Actions | null>(null);
 
 
 export function ActionsProvider({ children }: { children: React.ReactNode }) {
-  const { settings, patchSettings, sourceAsset, mesh, reliefBase, mask, result, projectName, unsavedAi, dispatch } = useStore();
+  const { settings, patchSettings, sourceAsset, mesh, reliefBase, mask, marks, result, projectName, unsavedAi, dispatch } = useStore();
   const { addImages, clear: clearTray, forget: forgetPicture, openScan } = useDesign();
   const [restorable, setRestorable] = useState<AutosaveRecord | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -95,9 +97,9 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
         setRelief(options.keepTuning ? { source: 'luminance' } : { source: 'luminance', depthFloor: 0 });
       }
       dispatch({ type: 'step', value: 'source' });
-      dispatch({ type: 'busy', label: null, progress: 100, status: `Loaded ${file.name}. Next: estimate depth, then cut out the subject.` });
+      dispatch({ type: 'busy', label: null, progress: 100, status: styleOf(settings) === 'painted' ? `Loaded ${file.name}.` : `Loaded ${file.name}. Next: estimate depth, then cut out the subject.` });
     } catch (e) { say(e instanceof Error ? e.message : String(e)); }
-  }, [dispatch, say, setRelief]);
+  }, [dispatch, say, setRelief, settings]);
 
   const loadSample = useCallback(async () => {
     dispatch({ type: 'busy', label: 'Loading sample', progress: 10, status: 'Fetching the sample head…' });
@@ -151,30 +153,37 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: 'step', value: 'source' });
       return 'needs-input';
     }
+    const painted = styleOf(settings) === 'painted';
     const count = nominalCount(settings);
     if (count > LAYER_SOFT_LIMIT && !window.confirm(`This will cut up to ${count} pieces. Continue?`)) return 'cancelled';
-    dispatch({ type: 'busy', label: 'Generating slices', progress: 10, status: settings.wallArt.mount === 'slots' && settings.buildMode === 'slabs' ? 'Cutting the fins, slotting the backer and nesting the sheets…' : 'Slicing, placing rods and nesting the sheets…' });
+    dispatch({ type: 'busy', label: 'Generating slices', progress: 10, status: painted ? 'Outlining the layers and nesting the sheets…' : settings.wallArt.mount === 'slots' && settings.buildMode === 'slabs' ? 'Cutting the fins, slotting the backer and nesting the sheets…' : 'Slicing, placing rods and nesting the sheets…' });
     try {
       // Let the overlay paint before the heavy synchronous geometry pass.
       await new Promise(r => setTimeout(r, 30));
-      const output = await buildResult({ settings, mesh, reliefBase, mask });
+      // The plates on screen are the ones that get cut; with none worked out yet, this makes them.
+      let plates: PlateStack | null = null;
+      if (painted && sourceAsset?.dataUrl) {
+        const photo = await openPhoto(sourceAsset.dataUrl);
+        plates = (await makeStack(photo, marks ? mask : mask ?? photo.mask, marks ?? photo.marks, settings)).stack;
+      }
+      const output = await buildResult({ settings, mesh, reliefBase, mask, plates });
       dispatch({ type: 'result', result: output });
       dispatch({ type: 'step', value: 'slices' });
       const pieces = pieceCount(output);
-      dispatch({ type: 'busy', label: null, progress: 100, status: `Generated ${pieces} ${output.slots ? 'fins and a slotted backer' : output.buildMode === 'slabs' ? 'slabs' : 'layers'} on ${output.sheets.length} sheet${output.sheets.length === 1 ? '' : 's'}.` });
+      dispatch({ type: 'busy', label: null, progress: 100, status: output.painted ? `Generated ${pieces} layers, ${output.painted.pieces} pieces, on ${output.sheets.length} sheet${output.sheets.length === 1 ? '' : 's'}.` : `Generated ${pieces} ${output.slots ? 'fins and a slotted backer' : output.buildMode === 'slabs' ? 'slabs' : 'layers'} on ${output.sheets.length} sheet${output.sheets.length === 1 ? '' : 's'}.` });
       return 'done';
     } catch (e) {
       say(e instanceof Error ? e.message : String(e));
       return 'failed';
     }
-  }, [dispatch, mask, mesh, reliefBase, say, settings]);
+  }, [dispatch, marks, mask, mesh, reliefBase, say, settings, sourceAsset]);
 
   const saveProject = useCallback(() => {
-    const project = makeProject(projectName, settings, sourceAsset, result, { base: reliefBase, mask });
+    const project = makeProject(projectName, settings, sourceAsset, result, { base: reliefBase, mask, marks });
     downloadBlob(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }), `${projectName || 'stackcarve'}.stackcarve.json`);
     dispatch({ type: 'saved' });
     say('Project saved to your downloads.');
-  }, [dispatch, mask, projectName, reliefBase, result, say, settings, sourceAsset]);
+  }, [dispatch, marks, mask, projectName, reliefBase, result, say, settings, sourceAsset]);
 
   const loadProject = useCallback(async (file: File) => {
     try {
@@ -187,7 +196,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
         const f = dataUrlToFile(project.sourceAsset.dataUrl, project.sourceAsset.name);
         if (project.sourceAsset.kind === 'mesh') await loadMesh(f); else await loadPhoto(f, { keepRelief: !!stored.base, keepTuning: true });
       }
-      if (stored.base) dispatch({ type: 'reliefBase', base: stored.base, mask: stored.mask });
+      if (stored.base) dispatch({ type: 'reliefBase', base: stored.base, mask: stored.mask, marks: stored.marks });
       dispatch({ type: 'saved' });
       dispatch({ type: 'step', value: 'plan' });
       say(`Opened ${project.name}. Check the plan, then generate.`);
@@ -212,7 +221,8 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
   const setSource = useCallback((kind: 'photo' | 'model') => {
     // A statue cannot come from a flat photo, so switching to a photo falls back to the face plaque.
     if (kind === 'photo') patchSettings({ ...(settings.buildMode === 'statue' ? STYLES.find(s => s.id === 'plaque')!.apply(settings) : {}), inputMode: 'relief' });
-    else patchSettings({ inputMode: 'mesh' });
+    // Light and shade are in a photo only: from a model, layers follow its shape, which is the face plaque.
+    else patchSettings({ ...(styleOf(settings) === 'painted' ? STYLES.find(s => s.id === 'plaque')!.apply(settings) : {}), inputMode: 'mesh' });
   }, [patchSettings, settings]);
 
   const loadAny = useCallback(async (file: File) => {
@@ -220,7 +230,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
     if (/\.(stl|obj|glb|ply)$/.test(name)) {
       // On a wave wall a 3D file is a subject to rise out of the fins; elsewhere it is the model to slice.
       if (settings.inputMode === 'relief' && settings.relief.field !== 'none') return openScan(file);
-      if (settings.inputMode === 'relief') patchSettings({ inputMode: 'mesh' });
+      if (settings.inputMode === 'relief') setSource('model');
       return loadMesh(file);
     }
     if (/\.json$/.test(name)) return loadProject(file);
@@ -229,7 +239,7 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
       return addImages([file]);
     }
     say(`${file.name} is not a photo, a 3D model or a StackCarve project.`);
-  }, [addImages, loadMesh, loadProject, openScan, patchSettings, say, setSource, settings.inputMode, settings.relief.field]);
+  }, [addImages, loadMesh, loadProject, openScan, say, setSource, settings.inputMode, settings.relief.field]);
 
   const loadDropped = useCallback((data: DataTransfer | null) => {
     const files = Array.from(data?.files ?? []);
@@ -266,8 +276,8 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { void readAutosave().then(rec => { if (rec?.relief?.base) setRestorable(rec); }); }, []);
   useEffect(() => {
     if (!reliefBase) return;
-    scheduleAutosave({ projectName, settings, sourceAsset, base: reliefBase, mask });
-  }, [projectName, settings, sourceAsset, reliefBase, mask]);
+    scheduleAutosave({ projectName, settings, sourceAsset, base: reliefBase, mask, marks });
+  }, [projectName, settings, sourceAsset, reliefBase, mask, marks]);
   // Leaving for ChatGPT hides this tab; write the session at once instead of trusting a timer in a hidden tab.
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushAutosave(); };
@@ -278,14 +288,15 @@ export function ActionsProvider({ children }: { children: React.ReactNode }) {
 
   const restoreSession = useCallback(async () => {
     if (!restorable) return;
-    const { base, mask: m } = decodeAutosaveRelief(restorable);
+    const { base, mask: m, marks: k } = decodeAutosaveRelief(restorable);
     // Sessions saved by older builds lack newer settings; fill them in before use.
     const saved = mergeSettings(restorable.settings);
     dispatch({ type: 'project', project: { schemaVersion: 1, name: restorable.projectName, settings: saved, sourceAsset: restorable.sourceAsset, placements: [], createdAt: restorable.savedAt, updatedAt: restorable.savedAt } });
-    if (base) dispatch({ type: 'reliefBase', base, mask: m });
+    if (base) dispatch({ type: 'reliefBase', base, mask: m, marks: k });
     setRestorable(null);
     const when = new Date(restorable.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    if (base && saved.inputMode === 'relief') {
+    // A painted portrait comes back to its preview, which draws itself; the slices are one tap from there.
+    if (base && saved.inputMode === 'relief' && styleOf(saved) !== 'painted') {
       // Slices are cheap to rebuild, so bring the session back exactly where it was.
       dispatch({ type: 'busy', label: 'Restoring session', progress: 10, status: 'Rebuilding slices from the saved depth and cutout…' });
       await new Promise(r => setTimeout(r, 30));
