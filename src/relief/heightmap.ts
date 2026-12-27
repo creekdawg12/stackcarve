@@ -366,6 +366,10 @@ function stitch(segments: Segment[]): Polyline[] {
   return loops;
 }
 
+/**
+ * Closed outlines of everything at or above a height. Past the frame there is nothing, so a subject
+ * that runs off the photo is cut along the photo's edge.
+ */
 export function marchingSquares(
   map: HeightmapData,
   threshold: number,
@@ -377,9 +381,11 @@ export function marchingSquares(
   const sx = finishedWidth / (width - 1);
   const sy = sx;
   const segments: Segment[] = [];
-  const v = (x: number, y: number) => values[y * width + x];
-  const lerp = (a: number, b: number) => Math.abs(b - a) < 1e-8 ? 0.5 : Math.max(0, Math.min(1, (threshold - a) / (b - a)));
-  for (let y = 0; y < height - 1; y++) for (let x = 0; x < width - 1; x++) {
+  const OFF = -Infinity;
+  const v = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height ? OFF : values[y * width + x];
+  // Between the last point of the frame and nothing, the outline runs through that point.
+  const lerp = (a: number, b: number) => a === OFF ? 1 : b === OFF ? 0 : Math.abs(b - a) < 1e-8 ? 0.5 : Math.max(0, Math.min(1, (threshold - a) / (b - a)));
+  for (let y = -1; y < height; y++) for (let x = -1; x < width; x++) {
     const a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
     const code = (a >= threshold ? 1 : 0) | (b >= threshold ? 2 : 0) | (c >= threshold ? 4 : 0) | (d >= threshold ? 8 : 0);
     if (code === 0 || code === 15) continue;
